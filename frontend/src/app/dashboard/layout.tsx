@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Network,
   ShieldCheck,
+  Trophy,
   UserCircle,
   Users,
 } from "lucide-react";
@@ -28,6 +29,7 @@ type NavItem = {
 
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Overview", Icon: LayoutDashboard },
+  { href: "/dashboard/points", label: "Points", Icon: Trophy },
   { href: "/dashboard/inbox", label: "Inbox", Icon: MessageSquare, perm: "messages.view" },
   { href: "/dashboard/subscribers", label: "Subscribers", Icon: Mail, perm: "subscribers.view" },
   { href: "/dashboard/members", label: "Members", Icon: Users, perm: "members.view" },

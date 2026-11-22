@@ -6,6 +6,7 @@ import { Badge, Card, PageTitle } from "@/components/dashboard/ui";
 import { useAuth } from "@/lib/auth";
 
 const SHORTCUTS = [
+  { href: "/dashboard/points", label: "See the points leaderboard" },
   { href: "/dashboard/inbox", label: "Read contact messages", perm: "messages.view" },
   { href: "/dashboard/members", label: "Invite and manage members", perm: "members.invite" },
   { href: "/dashboard/members", label: "View members", perm: "members.view" },
