@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { navLinks, site } from "@/data/site";
 import { readToken } from "@/lib/auth";
 
@@ -79,13 +79,6 @@ export default function Header() {
             >
               {signedIn ? "Dashboard" : "Login"}
             </Link>
-            <Link
-              href="/register"
-              className="bg-orange-600 text-white px-6 py-2.5 rounded-xl font-black text-xs uppercase tracking-[0.15em] hover:bg-blue-900 hover:shadow-xl transition-all flex items-center gap-2 group shadow-lg shadow-orange-600/20"
-            >
-              Join Us{" "}
-              <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
-            </Link>
           </div>
 
           <button
@@ -114,18 +107,12 @@ export default function Header() {
                 {link.name}
               </Link>
             ))}
-            <div className="grid grid-cols-2 gap-3 pt-4 border-t border-slate-100 mt-2">
+            <div className="pt-4 border-t border-slate-100 mt-2">
               <Link
                 href={signedIn ? "/dashboard" : "/login"}
-                className="py-4 text-center font-black uppercase text-[10px] tracking-widest text-blue-900 bg-slate-100 rounded-2xl"
+                className="block py-4 text-center font-black uppercase text-[10px] tracking-widest text-blue-900 bg-slate-100 rounded-2xl"
               >
                 {signedIn ? "Dashboard" : "Login"}
-              </Link>
-              <Link
-                href="/register"
-                className="py-4 text-center font-black uppercase text-[10px] tracking-widest text-white bg-orange-600 rounded-2xl shadow-lg shadow-orange-600/20"
-              >
-                Register
               </Link>
             </div>
           </div>

@@ -32,7 +32,6 @@ export const footerLinks = [
   { name: "Our Team", href: "/team" },
   { name: "Media Gallery", href: "/media" },
   { name: "Events", href: "/events" },
-  { name: "Apply Now", href: "/register" },
 ];
 
 export const stats = [

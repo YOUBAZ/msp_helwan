@@ -4,7 +4,7 @@ Website and member system of **MSP Tech Club - Capital University**: a **Next.js
 
 | Folder | What | Port |
 | --- | --- | --- |
-| `frontend/` | Next.js 15 (App Router, Tailwind v4). Pages: `/`, `/committees`, `/team`, `/media`, `/events`, `/register`, `/login`, `/dashboard` | 3001 |
+| `frontend/` | Next.js 15 (App Router, Tailwind v4). Pages: `/`, `/committees`, `/team`, `/media`, `/events`, `/login`, `/dashboard` | 3001 |
 | `backend/` | NestJS 11 API under `/api`: contact form, newsletter, board login (JWT), admin inbox | 4001 |
 
 ## Run locally
