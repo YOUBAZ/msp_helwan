@@ -13,6 +13,7 @@ import { InboxModule } from './inbox/inbox.module';
 import { MailModule } from './mail/mail.module';
 import { MediaModule } from './media/media.module';
 import { NewsletterModule } from './newsletter/newsletter.module';
+import { PointsModule } from './points/points.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { NewsletterModule } from './newsletter/newsletter.module';
     MediaModule,
     EventsModule,
     CommitteesModule,
+    PointsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

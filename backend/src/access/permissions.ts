@@ -43,6 +43,17 @@ export const PERMISSIONS = [
     group: 'Media',
     label: 'Manage the Media page (albums, photos and videos)',
   },
+  {
+    key: 'points.award',
+    group: 'Points',
+    label:
+      'Give points to members (with a reason) and revoke the awards you gave',
+  },
+  {
+    key: 'points.manage',
+    group: 'Points',
+    label: 'Revoke any award and manage point categories',
+  },
   { key: 'messages.view', group: 'Inbox', label: 'Read contact-form messages' },
   {
     key: 'messages.delete',

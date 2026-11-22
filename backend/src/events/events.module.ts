@@ -7,11 +7,12 @@ import {
   TicketsController,
 } from './events.controller';
 import { EventsService } from './events.service';
+import { PointsModule } from '../points/points.module';
 import { RegistrationsService } from './registrations.service';
 import { RemindersController } from './reminders.controller';
 
 @Module({
-  imports: [MediaModule],
+  imports: [MediaModule, PointsModule],
   controllers: [
     PublicEventsController,
     TicketsController,

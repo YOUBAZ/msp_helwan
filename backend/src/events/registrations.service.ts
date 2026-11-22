@@ -12,6 +12,7 @@ import { frontendUrl } from '../common/frontend-url';
 import { DB, type Database } from '../db/database';
 import type { Tx } from '../db/reorder';
 import { eventRegistrations, events } from '../db/schema';
+import { PointsService } from '../points/points.service';
 import { MailService } from '../mail/mail.service';
 import type { UpdateEventDto } from './dto';
 import {
@@ -74,6 +75,7 @@ export class RegistrationsService {
     @Inject(DB) private readonly db: Database,
     private readonly events: EventsService,
     private readonly mail: MailService,
+    private readonly points: PointsService,
     config: ConfigService,
   ) {
     this.site = frontendUrl(config);
@@ -644,6 +646,7 @@ export class RegistrationsService {
         ...(await this.checkinCounts(eventId)),
       };
     }
+    await this.points.awardAttendance(eventId, done.email);
     return {
       result: 'checked_in' as const,
       registration: brief(done),

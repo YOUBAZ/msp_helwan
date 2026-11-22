@@ -356,4 +356,49 @@ SELECT v.* FROM (VALUES
 WHERE EXISTS (SELECT 1 FROM seasons WHERE id = '00000000-0000-4000-8000-000000000026');
 `,
   },
+  {
+    // Points: categories (presets) and the append-only ledger.
+    id: '010_points',
+    sql: `
+CREATE TABLE point_categories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  default_points integer NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  sort_order integer NOT NULL DEFAULT 0,
+  system_key text UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (default_points BETWEEN -100 AND 100)
+);
+CREATE UNIQUE INDEX point_categories_name ON point_categories (lower(name));
+INSERT INTO point_categories (name, default_points, sort_order, system_key) VALUES
+  ('Task delivered', 10, 0, NULL),
+  ('Session / workshop given', 20, 1, NULL),
+  ('Event volunteering', 15, 2, NULL),
+  ('Extra effort', 5, 3, NULL),
+  ('Missed deadline', -5, 4, NULL),
+  ('Unexcused absence', -10, 5, NULL),
+  ('Event attendance', 5, 6, 'event_attendance');
+CREATE TABLE point_awards (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  season_id uuid NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  committee_id uuid REFERENCES committees(id) ON DELETE SET NULL,
+  category_id uuid REFERENCES point_categories(id) ON DELETE SET NULL,
+  points integer NOT NULL,
+  reason text NOT NULL,
+  source text NOT NULL,
+  event_id uuid REFERENCES events(id) ON DELETE SET NULL,
+  awarded_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz,
+  revoked_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  revoke_reason text,
+  CHECK (points <> 0 AND points BETWEEN -100 AND 100),
+  CHECK (source IN ('manual', 'event'))
+);
+CREATE INDEX point_awards_season_user ON point_awards (season_id, user_id);
+CREATE UNIQUE INDEX point_awards_one_per_event ON point_awards (event_id, user_id) WHERE source = 'event';
+`,
+  },
 ];

@@ -7,6 +7,7 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
+import { PointsService } from '../src/points/points.service';
 
 type Role = {
   id: string;
@@ -2398,6 +2399,382 @@ describe('MSP Tech Club API (e2e)', () => {
         await http().get('/api/permissions').set(bearer(president)).expect(200)
       ).body as { key: string }[];
       expect(perms.map((p) => p.key)).toContain('committees.manage');
+    });
+  });
+
+  describe('points', () => {
+    type Row = { userId: string; name: string; points: number; rank: number };
+    type Award = {
+      id: string;
+      user: { id: string };
+      points: number;
+      reason: string;
+      category: string | null;
+      source: string;
+      awardedBy: { id: string; name: string } | null;
+      revokedAt: string | null;
+      revokeReason: string | null;
+    };
+    type Category = {
+      id: string;
+      name: string;
+      defaultPoints: number;
+      active: boolean;
+      systemKey: string | null;
+    };
+    const P = (path: string) => `/api/points${path}`;
+    let giver = '';
+    let m1 = '';
+    let m2 = '';
+    let m1Id = '';
+    let m2Id = '';
+    let giverId = '';
+
+    const board = async (t = president) =>
+      (await http().get(P('/leaderboard')).set(bearer(t)).expect(200)).body as {
+        season: { number: number };
+        rows: Row[];
+      };
+    const pointsOf = async (id: string) =>
+      (await board()).rows.find((r) => r.userId === id)!;
+    const categories = async () =>
+      (await http().get(P('/categories')).set(bearer(president)).expect(200))
+        .body as Category[];
+    const give = (t: string, body: Record<string, unknown>) =>
+      http().post(P('/awards')).set(bearer(t)).send(body);
+    const awards = async () =>
+      (
+        (await http().get(P('/awards')).set(bearer(president)).expect(200))
+          .body as { awards: Award[] }
+      ).awards;
+
+    beforeAll(async () => {
+      const role = (
+        await http()
+          .post('/api/roles')
+          .set(bearer(president))
+          .send({ name: 'Point Giver', permissions: ['points.award'] })
+          .expect(201)
+      ).body as Role;
+      giver = await inviteAndJoin(president, 'giver@test.dev', [role.id]);
+      const member = await roleId(president, 'Member');
+      m1 = await inviteAndJoin(president, 'p1@test.dev', [member]);
+      m2 = await inviteAndJoin(president, 'p2@test.dev', [member]);
+      giverId = (await me(giver)).id;
+      m1Id = (await me(m1)).id;
+      m2Id = (await me(m2)).id;
+    });
+
+    it('adds the permissions and seeds the categories', async () => {
+      const perms = (
+        await http().get('/api/permissions').set(bearer(president)).expect(200)
+      ).body as { key: string }[];
+      expect(perms.map((p) => p.key)).toEqual(
+        expect.arrayContaining(['points.award', 'points.manage']),
+      );
+      const cats = await categories();
+      expect(cats.map((c) => [c.name, c.defaultPoints])).toEqual([
+        ['Task delivered', 10],
+        ['Session / workshop given', 20],
+        ['Event volunteering', 15],
+        ['Extra effort', 5],
+        ['Missed deadline', -5],
+        ['Unexcused absence', -10],
+        ['Event attendance', 5],
+      ]);
+      expect(cats[6].systemKey).toBe('event_attendance');
+    });
+
+    it('shows every member the current season, but only givers can give', async () => {
+      const b = await board(m1);
+      expect(b.season.number).toBe(27);
+      expect(b.rows.find((r) => r.userId === m1Id)?.points).toBe(0);
+      await give(m1, { userIds: [m2Id], points: 5, reason: 'x' }).expect(403);
+      await http().get(P('/awards')).set(bearer(m1)).expect(403);
+      await http().get(P('/people')).set(bearer(m1)).expect(403);
+      await http().get(P('/leaderboard')).expect(401);
+    });
+
+    it('gives points to several people and ranks them', async () => {
+      const task = (await categories())[0];
+      expect(
+        (
+          await give(giver, {
+            userIds: [m1Id, m2Id],
+            categoryId: task.id,
+            points: 10,
+            reason: 'Delivered the landing page',
+          }).expect(201)
+        ).body,
+      ).toEqual({ created: 2 });
+      await give(president, {
+        userIds: [m1Id],
+        points: 5,
+        reason: 'Helped at the booth',
+      }).expect(201);
+      const [one, two] = [await pointsOf(m1Id), await pointsOf(m2Id)];
+      expect([one.points, two.points]).toEqual([15, 10]);
+      expect(one.rank).toBeLessThan(two.rank);
+
+      const mine = (await http().get(P('/me')).set(bearer(m1)).expect(200))
+        .body as { total: number; rank: number; history: Award[] };
+      expect(mine.total).toBe(15);
+      expect(mine.rank).toBe(one.rank);
+      expect(mine.history.map((h) => [h.points, h.category])).toEqual([
+        [5, null],
+        [10, 'Task delivered'],
+      ]);
+      expect(mine.history[1].awardedBy?.id).toBe(giverId);
+    });
+
+    it('refuses self-awards and saves nothing from an invalid batch', async () => {
+      await give(giver, {
+        userIds: [m1Id, giverId],
+        points: 5,
+        reason: 'me too',
+      }).expect(403);
+      await give(giver, {
+        userIds: [m2Id, '11111111-1111-4111-8111-111111111111'],
+        points: 5,
+        reason: 'ghost',
+      }).expect(400);
+      expect((await pointsOf(m2Id)).points).toBe(10);
+      for (const bad of [
+        { userIds: [m2Id], points: 0, reason: 'zero' },
+        { userIds: [m2Id], points: 101, reason: 'too many' },
+        { userIds: [m2Id], points: 5, reason: '   ' },
+        { userIds: [], points: 5, reason: 'nobody' },
+      ]) {
+        await give(giver, bad).expect(400);
+      }
+    });
+
+    it('takes points away with a negative award', async () => {
+      await give(president, {
+        userIds: [m2Id],
+        points: -3,
+        reason: 'Missed the deadline',
+      }).expect(201);
+      expect((await pointsOf(m2Id)).points).toBe(7);
+    });
+
+    it('revokes with a reason and keeps the history', async () => {
+      const list = await awards();
+      const mineToM2 = list.find(
+        (a) => a.user.id === m2Id && a.awardedBy?.id === giverId,
+      )!;
+      const presidents = list.find(
+        (a) => a.user.id === m1Id && a.awardedBy?.id !== giverId,
+      )!;
+      const revoke = (t: string, id: string, reason = 'Entered by mistake') =>
+        http()
+          .post(P(`/awards/${id}/revoke`))
+          .set(bearer(t))
+          .send({ reason });
+
+      await revoke(giver, presidents.id).expect(403);
+      await revoke(giver, mineToM2.id, '').expect(400);
+      await revoke(giver, mineToM2.id).expect(204);
+      await revoke(giver, mineToM2.id).expect(409);
+      expect((await pointsOf(m2Id)).points).toBe(-3);
+
+      await revoke(president, presidents.id, 'Duplicate').expect(204);
+      expect((await pointsOf(m1Id)).points).toBe(10);
+
+      const after = (await awards()).find((a) => a.id === mineToM2.id)!;
+      expect(after.revokedAt).toBeTruthy();
+      expect(after.revokeReason).toBe('Entered by mistake');
+      const mine = (await http().get(P('/me')).set(bearer(m2)).expect(200))
+        .body as { total: number; history: Award[] };
+      expect(mine.total).toBe(-3);
+      expect(mine.history).toHaveLength(1);
+    });
+
+    describe('event attendance', () => {
+      const E = (path = '') => `/api/admin/events${path}`;
+      const openEvent = async (title: string) => {
+        const ev = (
+          await http()
+            .post(E())
+            .set(bearer(president))
+            .send({
+              title,
+              category: 'Workshop',
+              startsAt: new Date(Date.now() + 48 * 3600e3).toISOString(),
+            })
+            .expect(201)
+        ).body as { id: string };
+        await http()
+          .patch(E(`/${ev.id}`))
+          .set(bearer(president))
+          .send({ published: true, venue: 'Hall A' })
+          .expect(200);
+        return ev.id;
+      };
+      const ticketFor = async (id: string, email: string) =>
+        (
+          (
+            await http()
+              .post(`/api/events/${id}/register`)
+              .send({
+                name: 'Student Name',
+                email,
+                answers: {
+                  phone: '+20 100 000 0000',
+                  faculty: 'CS',
+                  year: '3',
+                },
+                website: '',
+              })
+              .expect(201)
+          ).body as { ticketCode: string }
+        ).ticketCode;
+      const scan = async (id: string, code: string) =>
+        (
+          (
+            await http()
+              .post(E(`/${id}/checkin`))
+              .set(bearer(president))
+              .send({ code })
+              .expect(200)
+          ).body as { result: string }
+        ).result;
+      const attendance = async (title: string) =>
+        (await awards()).filter(
+          (a) => a.source === 'event' && a.reason === `Attended ${title}`,
+        );
+
+      it('gives attendance points once, only to people with an account', async () => {
+        const id = await openEvent('Points Night');
+        const before = (await pointsOf(m1Id)).points;
+        const code = await ticketFor(id, 'P1@test.dev');
+        const guest = await ticketFor(id, 'guest@test.dev');
+        expect(await scan(id, code)).toBe('checked_in');
+        expect(await scan(id, code)).toBe('already');
+        expect(await scan(id, guest)).toBe('checked_in');
+        expect((await pointsOf(m1Id)).points).toBe(before + 5);
+        const got = (await awards()).filter(
+          (a) => a.source === 'event' && a.reason === 'Attended Points Night',
+        );
+        expect(got).toHaveLength(1);
+        expect(got[0]).toMatchObject({
+          user: { id: m1Id },
+          category: 'Event attendance',
+          awardedBy: null,
+        });
+      });
+
+      it('gives nothing while the attendance category is switched off', async () => {
+        const cat = (await categories()).find(
+          (c) => c.systemKey === 'event_attendance',
+        )!;
+        await http()
+          .patch(P(`/categories/${cat.id}`))
+          .set(bearer(president))
+          .send({ active: false })
+          .expect(200);
+        const id = await openEvent('Quiet Night');
+        const before = (await pointsOf(m2Id)).points;
+        expect(await scan(id, await ticketFor(id, 'p2@test.dev'))).toBe(
+          'checked_in',
+        );
+        expect((await pointsOf(m2Id)).points).toBe(before);
+        expect(await attendance('Quiet Night')).toEqual([]);
+        await http()
+          .patch(P(`/categories/${cat.id}`))
+          .set(bearer(president))
+          .send({ active: true })
+          .expect(200);
+      });
+
+      it('still checks people in when the points step fails', async () => {
+        const id = await openEvent('Broken Night');
+        const code = await ticketFor(id, 'p2@test.dev');
+        const service: unknown = app.get(PointsService);
+        const { db } = service as { db: { insert: () => unknown } };
+        const spy = jest.spyOn(db, 'insert').mockImplementationOnce(() => {
+          throw new Error('database down');
+        });
+        try {
+          expect(await scan(id, code)).toBe('checked_in');
+        } finally {
+          spy.mockRestore();
+        }
+      });
+    });
+
+    describe('categories', () => {
+      const C = (path = '') => P(`/categories${path}`);
+
+      it('only managers change categories', async () => {
+        await http()
+          .post(C())
+          .set(bearer(giver))
+          .send({ name: 'Nope', defaultPoints: 1 })
+          .expect(403);
+        await http().get(C()).set(bearer(giver)).expect(200);
+      });
+
+      it('adds, renames, reorders, and refuses duplicates', async () => {
+        const c = (
+          await http()
+            .post(C())
+            .set(bearer(president))
+            .send({ name: 'Hackathon win', defaultPoints: 30 })
+            .expect(201)
+        ).body as Category;
+        expect((await categories()).at(-1)?.id).toBe(c.id);
+        await http()
+          .post(C())
+          .set(bearer(president))
+          .send({ name: 'HACKATHON WIN', defaultPoints: 30 })
+          .expect(409);
+        await http()
+          .post(C(`/${c.id}/move`))
+          .set(bearer(president))
+          .send({ direction: 'up' })
+          .expect(200);
+        expect((await categories()).at(-2)?.id).toBe(c.id);
+        await http()
+          .patch(C(`/${c.id}`))
+          .set(bearer(president))
+          .send({ name: 'Hackathon winner', defaultPoints: 101 })
+          .expect(400);
+        await http()
+          .delete(C(`/${c.id}`))
+          .set(bearer(president))
+          .expect(204);
+      });
+
+      it('keeps used and system categories, and refuses inactive ones', async () => {
+        const cats = await categories();
+        const task = cats.find((c) => c.name === 'Task delivered')!;
+        const system = cats.find((c) => c.systemKey)!;
+        await http()
+          .delete(C(`/${task.id}`))
+          .set(bearer(president))
+          .expect(409);
+        await http()
+          .delete(C(`/${system.id}`))
+          .set(bearer(president))
+          .expect(400);
+        await http()
+          .patch(C(`/${task.id}`))
+          .set(bearer(president))
+          .send({ active: false })
+          .expect(200);
+        await give(giver, {
+          userIds: [m1Id],
+          categoryId: task.id,
+          points: 10,
+          reason: 'old category',
+        }).expect(400);
+        await http()
+          .patch(C(`/${task.id}`))
+          .set(bearer(president))
+          .send({ active: true })
+          .expect(200);
+      });
     });
   });
 });

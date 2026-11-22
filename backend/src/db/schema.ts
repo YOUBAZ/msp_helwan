@@ -293,3 +293,52 @@ export const eventCovers = pgTable('event_covers', {
   data: bytea('data').notNull(),
   bytes: integer('bytes').notNull(),
 });
+
+/** Presets that pre-fill the "Give points" form. */
+export const pointCategories = pgTable('point_categories', {
+  id: id(),
+  name: text('name').notNull(),
+  defaultPoints: integer('default_points').notNull(),
+  active: boolean('active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  /** 'event_attendance' = used for automatic check-in points; can't be deleted. */
+  systemKey: text('system_key'),
+  createdAt: createdAt(),
+});
+
+/**
+ * The points ledger. Rows are never edited or deleted, only revoked; totals
+ * are always summed from the rows that aren't revoked.
+ */
+export const pointAwards = pgTable('point_awards', {
+  id: id(),
+  seasonId: uuid('season_id')
+    .notNull()
+    .references(() => seasons.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /** Not used by the UI yet: for per-committee rankings later. */
+  committeeId: uuid('committee_id').references(() => committees.id, {
+    onDelete: 'set null',
+  }),
+  categoryId: uuid('category_id').references(() => pointCategories.id, {
+    onDelete: 'set null',
+  }),
+  points: integer('points').notNull(),
+  reason: text('reason').notNull(),
+  source: text('source').$type<'manual' | 'event'>().notNull(),
+  eventId: uuid('event_id').references(() => events.id, {
+    onDelete: 'set null',
+  }),
+  /** null = automatic. */
+  awardedBy: uuid('awarded_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: createdAt(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedBy: uuid('revoked_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  revokeReason: text('revoke_reason'),
+});
