@@ -8,5 +8,6 @@ import { CommitteesService } from './committees.service';
 @Module({
   controllers: [PublicCommitteesController, AdminCommitteesController],
   providers: [CommitteesService],
+  exports: [CommitteesService],
 })
 export class CommitteesModule {}

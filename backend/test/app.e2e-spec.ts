@@ -2849,5 +2849,107 @@ describe('MSP Tech Club API (e2e)', () => {
       expect(new Set(used).size).toBe(14);
       expect((await me(president)).permissions).toContain('pathtest.manage');
     });
+
+    type PublicTest = {
+      season: { number: number; name: string };
+      version: string;
+      intro: string;
+      questions: {
+        id: string;
+        text: string;
+        answers: { id: string; text: string }[];
+      }[];
+    };
+    type Result = {
+      committee: {
+        id: string;
+        name: string;
+        icon: string;
+        track: string;
+        description: string;
+      };
+      percent: number;
+      score: number;
+    };
+    const publicTest = async () =>
+      (await http().get('/api/path-test').expect(200)).body as PublicTest;
+    const firstAnswers = (t: PublicTest) =>
+      Object.fromEntries(t.questions.map((q) => [q.id, q.answers[0].id]));
+    const submit = (body: object) =>
+      http().post('/api/path-test/result').send(body);
+
+    it('serves the published test without points', async () => {
+      const t = await publicTest();
+      expect(t.season.number).toBe(26);
+      expect(t.questions).toHaveLength(14);
+      expect(typeof t.version).toBe('string');
+      expect(JSON.stringify(t)).not.toContain('points');
+      expect(JSON.stringify(t)).not.toContain('committeeId');
+    });
+
+    it('ranks the committees for a finished test', async () => {
+      const t = await publicTest();
+      const v26 = await adminView(26).catch(() => null);
+      for (let i = 0; i < 2; i++) {
+        const res = await submit({
+          season: t.season.number,
+          version: t.version,
+          answers: firstAnswers(t),
+        }).expect(200);
+        const results = (res.body as { results: Result[] }).results;
+        expect(results.length).toBeGreaterThan(0);
+        const pct = results.map((r) => r.percent);
+        expect([...pct].sort((a, b) => b - a)).toEqual(pct);
+        expect(pct.every((p) => p >= 0 && p <= 100)).toBe(true);
+        expect(results[0].committee.name).toEqual(expect.any(String));
+        expect(results[0].committee).toHaveProperty('icon');
+        if (v26) {
+          expect(v26.committees.map((c) => c.id)).toContain(
+            results[0].committee.id,
+          );
+        }
+      }
+    });
+
+    it('needs every question answered with one of its own answers', async () => {
+      const t = await publicTest();
+      const answers = firstAnswers(t);
+      const missing = { ...answers };
+      delete missing[t.questions[3].id];
+      const res = await submit({
+        season: t.season.number,
+        version: t.version,
+        answers: missing,
+      }).expect(400);
+      expect(JSON.stringify(res.body)).toMatch(/answer every question/);
+      await submit({
+        season: t.season.number,
+        version: t.version,
+        answers: {
+          ...answers,
+          [t.questions[0].id]: t.questions[1].answers[0].id,
+        },
+      }).expect(400);
+      await submit({
+        season: t.season.number,
+        version: t.version,
+        answers: { ...answers, 'not-a-question': t.questions[1].answers[0].id },
+      }).expect(400);
+    });
+
+    it('asks to retake when the test changed meanwhile', async () => {
+      const t = await publicTest();
+      const stale = await submit({
+        season: t.season.number,
+        version: '2020-01-01T00:00:00.000Z',
+        answers: firstAnswers(t),
+      }).expect(409);
+      expect(JSON.stringify(stale.body)).toMatch(/just updated/);
+      await submit({
+        season: 99,
+        version: t.version,
+        answers: firstAnswers(t),
+      }).expect(409);
+    });
   });
 });

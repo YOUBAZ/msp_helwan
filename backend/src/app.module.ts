@@ -6,6 +6,7 @@ import { AccessModule } from './access/access.module';
 import { ContactModule } from './contact/contact.module';
 import { DbModule } from './db/db.module';
 import { CommitteesModule } from './committees/committees.module';
+import { PathTestModule } from './path-test/path-test.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { HierarchyModule } from './hierarchy/hierarchy.module';
@@ -34,6 +35,7 @@ import { PointsModule } from './points/points.module';
     EventsModule,
     CommitteesModule,
     PointsModule,
+    PathTestModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
