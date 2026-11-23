@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   CalendarDays,
-  LayoutDashboard,
+  Compass,
   Images,
   Layers,
+  LayoutDashboard,
   LogOut,
   Mail,
   MessageSquare,
@@ -36,6 +37,7 @@ const NAV: NavItem[] = [
   { href: "/dashboard/roles", label: "Roles", Icon: ShieldCheck },
   { href: "/dashboard/hierarchy", label: "Team Hierarchy", Icon: Network, perm: "seasons.manage" },
   { href: "/dashboard/committees", label: "Committees", Icon: Layers, perm: "committees.manage" },
+  { href: "/dashboard/path-test", label: "Path Test", Icon: Compass, perm: "pathtest.manage" },
   {
     href: "/dashboard/events",
     label: "Events",
