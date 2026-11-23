@@ -11,6 +11,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { type Answers, DEFAULT_FORM, type Question } from '../events/forms';
+import type { PathQuestion } from '../path-test/types';
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () =>
@@ -341,4 +342,32 @@ export const pointAwards = pgTable('point_awards', {
     onDelete: 'set null',
   }),
   revokeReason: text('revoke_reason'),
+});
+
+/** A season's path test ("Find your path"): questions as JSON, edited whole. */
+export const pathTests = pgTable('path_tests', {
+  id: id(),
+  seasonId: uuid('season_id')
+    .notNull()
+    .unique()
+    .references(() => seasons.id, { onDelete: 'cascade' }),
+  published: boolean('published').notNull().default(false),
+  intro: text('intro').notNull().default(''),
+  questions: jsonb('questions').$type<PathQuestion[]>().notNull().default([]),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** Anonymous usage: one row per finished test, nothing about the person. */
+export const pathTestResults = pgTable('path_test_results', {
+  id: id(),
+  seasonId: uuid('season_id')
+    .notNull()
+    .references(() => seasons.id, { onDelete: 'cascade' }),
+  topCommitteeId: uuid('top_committee_id').references(() => committees.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: createdAt(),
 });

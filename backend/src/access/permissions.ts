@@ -28,6 +28,11 @@ export const PERMISSIONS = [
     label: "Manage each season's committees (Committees page)",
   },
   {
+    key: 'pathtest.manage',
+    group: 'Path test',
+    label: "Manage each season's path test (Find your path page)",
+  },
+  {
     key: 'events.manage',
     group: 'Events',
     label:

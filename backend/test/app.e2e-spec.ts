@@ -2777,4 +2777,77 @@ describe('MSP Tech Club API (e2e)', () => {
       });
     });
   });
+  describe('path test', () => {
+    type Points = { committeeId: string; points: number };
+    type Question = {
+      id: string;
+      text: string;
+      answers: { id: string; text: string; points: Points[] }[];
+    };
+    type Committee = { id: string; name: string; track: string };
+    type AdminTest = {
+      published: boolean;
+      intro: string;
+      questions: Question[];
+      updatedAt: string;
+    };
+    type AdminView = {
+      season: { id: string; number: number; name: string; status: string };
+      committees: Committee[];
+      previous: { id: string; number: number; hasTest: boolean } | null;
+      test: AdminTest | null;
+      usage: {
+        finished: number;
+        top: { committeeId: string | null; name: string; count: number }[];
+      };
+    };
+    const A = (path: string) => `/api/admin${path}`;
+    const seasonId = async (n: number) =>
+      (
+        (
+          await http()
+            .get(A('/path-tests/seasons'))
+            .set(bearer(president))
+            .expect(200)
+        ).body as { id: string; number: number }[]
+      ).find((s) => s.number === n)!.id;
+    const adminView = async (n: number) =>
+      (
+        await http()
+          .get(A(`/seasons/${await seasonId(n)}/path-test`))
+          .set(bearer(president))
+          .expect(200)
+      ).body as AdminView;
+
+    it('seeds the path test into Season 26 and publishes it', async () => {
+      const v = await adminView(26);
+      const t = v.test!;
+      expect(t.published).toBe(true);
+      expect(t.intro).toMatch(/^Answer 14 quick questions/);
+      expect(t.questions).toHaveLength(14);
+      expect(t.questions[0].text).toBe('Which side of MSP pulls you in more?');
+      const technical = v.committees
+        .filter((c) => c.track === 'technical')
+        .map((c) => c.id)
+        .sort();
+      expect(
+        t.questions[0].answers[0].points.map((p) => p.committeeId).sort(),
+      ).toEqual(technical);
+      expect(
+        t.questions[0].answers[0].points.every((p) => p.points === 1),
+      ).toBe(true);
+      expect(t.questions[0].answers[2].points).toEqual([]);
+      expect(t.questions.map((q) => q.answers.length)).toEqual([
+        3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+      ]);
+      const ids = new Set(v.committees.map((c) => c.id));
+      const used = t.questions.flatMap((q) =>
+        q.answers.flatMap((a) => a.points.map((p) => p.committeeId)),
+      );
+      expect(used.every((id) => ids.has(id))).toBe(true);
+      // Every one of the 14 committees can be suggested.
+      expect(new Set(used).size).toBe(14);
+      expect((await me(president)).permissions).toContain('pathtest.manage');
+    });
+  });
 });

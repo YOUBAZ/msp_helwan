@@ -401,4 +401,170 @@ CREATE INDEX point_awards_season_user ON point_awards (season_id, user_id);
 CREATE UNIQUE INDEX point_awards_one_per_event ON point_awards (event_id, user_id) WHERE source = 'event';
 `,
   },
+  {
+    // "Find your path": one test per season, and anonymous usage counts.
+    // Seeds the suggested questions into every non-draft season that has
+    // committees, linking points by committee name.
+    id: '011_path_test',
+    sql: `
+CREATE TABLE path_tests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  season_id uuid NOT NULL UNIQUE REFERENCES seasons(id) ON DELETE CASCADE,
+  published boolean NOT NULL DEFAULT false,
+  intro text NOT NULL DEFAULT '',
+  questions jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE path_test_results (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  season_id uuid NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  top_committee_id uuid REFERENCES committees(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX path_test_results_season_idx ON path_test_results (season_id);
+WITH seed(r, q, qtext, a, atext, target, pts) AS (VALUES
+  (1, 1, 'Which side of MSP pulls you in more?', 1, 'Building technology', 'track:technical', 1),
+  (2, 1, 'Which side of MSP pulls you in more?', 2, 'People, communication and creativity', 'track:non_technical', 1),
+  (3, 1, 'Which side of MSP pulls you in more?', 3, 'Both equally', NULL::text, NULL::int),
+  (4, 2, 'It''s a free Saturday. What sounds best?', 1, 'Making a small app or website', 'Front End & UI/UX', 2),
+  (5, 2, 'It''s a free Saturday. What sounds best?', 1, 'Making a small app or website', 'Native Mobile (Swift/Kotlin)', 2),
+  (6, 2, 'It''s a free Saturday. What sounds best?', 1, 'Making a small app or website', 'Back End', 1),
+  (7, 2, 'It''s a free Saturday. What sounds best?', 2, 'A puzzle or coding contest', 'Problem Solving', 3),
+  (8, 2, 'It''s a free Saturday. What sounds best?', 2, 'A puzzle or coding contest', 'AI & Data Science', 1),
+  (9, 2, 'It''s a free Saturday. What sounds best?', 3, 'Editing a video or designing a poster', 'Media', 3),
+  (10, 2, 'It''s a free Saturday. What sounds best?', 3, 'Editing a video or designing a poster', 'Marketing', 1),
+  (11, 2, 'It''s a free Saturday. What sounds best?', 4, 'Organising a trip for friends', 'Event Management', 3),
+  (12, 2, 'It''s a free Saturday. What sounds best?', 4, 'Organising a trip for friends', 'HR (Human Resources)', 1),
+  (13, 3, 'When you use an app, what do you notice first?', 1, 'How it looks and feels', 'Front End & UI/UX', 3),
+  (14, 3, 'When you use an app, what do you notice first?', 1, 'How it looks and feels', 'Media', 1),
+  (15, 3, 'When you use an app, what do you notice first?', 2, 'How fast and reliable it is', 'Back End', 2),
+  (16, 3, 'When you use an app, what do you notice first?', 2, 'How fast and reliable it is', 'DevOps & Cloud', 2),
+  (17, 3, 'When you use an app, what do you notice first?', 3, 'Bugs and things that break', 'Software Testing', 3),
+  (18, 3, 'When you use an app, what do you notice first?', 3, 'Bugs and things that break', 'Network & Cyber Security', 1),
+  (19, 3, 'When you use an app, what do you notice first?', 4, 'Whether my data is safe', 'Network & Cyber Security', 3),
+  (20, 4, 'Which school subject did you enjoy most?', 1, 'Maths or statistics', 'AI & Data Science', 3),
+  (21, 4, 'Which school subject did you enjoy most?', 1, 'Maths or statistics', 'Problem Solving', 2),
+  (22, 4, 'Which school subject did you enjoy most?', 2, 'Art or design', 'Front End & UI/UX', 2),
+  (23, 4, 'Which school subject did you enjoy most?', 2, 'Art or design', 'Media', 2),
+  (24, 4, 'Which school subject did you enjoy most?', 3, 'Languages or writing', 'PR (Public Relations)', 3),
+  (25, 4, 'Which school subject did you enjoy most?', 3, 'Languages or writing', 'Marketing', 1),
+  (26, 4, 'Which school subject did you enjoy most?', 4, 'Business or economics', 'BD (Business Development)', 3),
+  (27, 4, 'Which school subject did you enjoy most?', 4, 'Business or economics', 'Marketing', 1),
+  (28, 5, 'In a group project, you''re usually the one who…', 1, 'Keeps everyone on track and motivated', 'HR (Human Resources)', 3),
+  (29, 5, 'In a group project, you''re usually the one who…', 1, 'Keeps everyone on track and motivated', 'Event Management', 1),
+  (30, 5, 'In a group project, you''re usually the one who…', 2, 'Presents the work', 'PR (Public Relations)', 3),
+  (31, 5, 'In a group project, you''re usually the one who…', 2, 'Presents the work', 'BD (Business Development)', 1),
+  (32, 5, 'In a group project, you''re usually the one who…', 3, 'Does the hardest technical part', 'Back End', 2),
+  (33, 5, 'In a group project, you''re usually the one who…', 3, 'Does the hardest technical part', 'Problem Solving', 1),
+  (34, 5, 'In a group project, you''re usually the one who…', 3, 'Does the hardest technical part', 'AI & Data Science', 1),
+  (35, 5, 'In a group project, you''re usually the one who…', 4, 'Checks everything before it''s handed in', 'Software Testing', 3),
+  (36, 6, 'Which would you most like to build?', 1, 'Something that predicts the future from data', 'AI & Data Science', 3),
+  (37, 6, 'Which would you most like to build?', 2, 'A phone app', 'Native Mobile (Swift/Kotlin)', 3),
+  (38, 6, 'Which would you most like to build?', 3, 'A system serving millions of users', 'Back End', 2),
+  (39, 6, 'Which would you most like to build?', 3, 'A system serving millions of users', 'DevOps & Cloud', 2),
+  (40, 6, 'Which would you most like to build?', 4, 'A beautiful website', 'Front End & UI/UX', 3),
+  (41, 7, 'Something breaks at 2 a.m. Your first move?', 1, 'Find out exactly how it broke', 'Software Testing', 2),
+  (42, 7, 'Something breaks at 2 a.m. Your first move?', 1, 'Find out exactly how it broke', 'Network & Cyber Security', 1),
+  (43, 7, 'Something breaks at 2 a.m. Your first move?', 1, 'Find out exactly how it broke', 'DevOps & Cloud', 1),
+  (44, 7, 'Something breaks at 2 a.m. Your first move?', 2, 'Make sure it can never happen again', 'DevOps & Cloud', 3),
+  (45, 7, 'Something breaks at 2 a.m. Your first move?', 3, 'Check whether someone broke in', 'Network & Cyber Security', 3),
+  (46, 7, 'Something breaks at 2 a.m. Your first move?', 4, 'Keep everyone calm while the experts fix it', 'HR (Human Resources)', 2),
+  (47, 7, 'Something breaks at 2 a.m. Your first move?', 4, 'Keep everyone calm while the experts fix it', 'PR (Public Relations)', 1),
+  (48, 8, 'Which job title sounds coolest?', 1, 'Data scientist', 'AI & Data Science', 3),
+  (49, 8, 'Which job title sounds coolest?', 2, 'Ethical hacker', 'Network & Cyber Security', 3),
+  (50, 8, 'Which job title sounds coolest?', 3, 'Cloud engineer', 'DevOps & Cloud', 3),
+  (51, 8, 'Which job title sounds coolest?', 4, 'Brand manager', 'Marketing', 3),
+  (52, 9, 'MSP is running an event. Which part do you take?', 1, 'Planning the schedule and venue', 'Event Management', 3),
+  (53, 9, 'MSP is running an event. Which part do you take?', 2, 'Finding sponsors', 'BD (Business Development)', 3),
+  (54, 9, 'MSP is running an event. Which part do you take?', 3, 'Promoting it online', 'Marketing', 3),
+  (55, 9, 'MSP is running an event. Which part do you take?', 4, 'Filming and photographing it', 'Media', 3),
+  (56, 10, 'How do you like to work?', 1, 'Alone, deep in a hard problem', 'Problem Solving', 2),
+  (57, 10, 'How do you like to work?', 1, 'Alone, deep in a hard problem', 'AI & Data Science', 1),
+  (58, 10, 'How do you like to work?', 1, 'Alone, deep in a hard problem', 'Back End', 1),
+  (59, 10, 'How do you like to work?', 2, 'With lots of people, talking things through', 'PR (Public Relations)', 2),
+  (60, 10, 'How do you like to work?', 2, 'With lots of people, talking things through', 'HR (Human Resources)', 1),
+  (61, 10, 'How do you like to work?', 2, 'With lots of people, talking things through', 'BD (Business Development)', 1),
+  (62, 10, 'How do you like to work?', 3, 'Hands-on, making something people can see', 'Front End & UI/UX', 2),
+  (63, 10, 'How do you like to work?', 3, 'Hands-on, making something people can see', 'Media', 2),
+  (64, 10, 'How do you like to work?', 4, 'Carefully, step by step, with checklists', 'Software Testing', 2),
+  (65, 10, 'How do you like to work?', 4, 'Carefully, step by step, with checklists', 'DevOps & Cloud', 1),
+  (66, 10, 'How do you like to work?', 4, 'Carefully, step by step, with checklists', 'Event Management', 1),
+  (67, 11, 'Which feels most satisfying?', 1, 'My solution passes every test first time', 'Problem Solving', 2),
+  (68, 11, 'Which feels most satisfying?', 1, 'My solution passes every test first time', 'Software Testing', 1),
+  (69, 11, 'Which feels most satisfying?', 2, 'People love how something looks', 'Front End & UI/UX', 2),
+  (70, 11, 'Which feels most satisfying?', 2, 'People love how something looks', 'Media', 1),
+  (71, 11, 'Which feels most satisfying?', 2, 'People love how something looks', 'Marketing', 1),
+  (72, 11, 'Which feels most satisfying?', 3, 'Closing a deal or partnership', 'BD (Business Development)', 3),
+  (73, 11, 'Which feels most satisfying?', 4, 'A new member feels welcome because of me', 'HR (Human Resources)', 3),
+  (74, 12, 'Which question about phones interests you most?', 1, 'How apps are built for iPhone and Android', 'Native Mobile (Swift/Kotlin)', 3),
+  (75, 12, 'Which question about phones interests you most?', 2, 'How apps talk to servers', 'Back End', 3),
+  (76, 12, 'Which question about phones interests you most?', 3, 'How phones get hacked and protected', 'Network & Cyber Security', 3),
+  (77, 12, 'Which question about phones interests you most?', 4, 'How an app goes viral', 'Marketing', 2),
+  (78, 12, 'Which question about phones interests you most?', 4, 'How an app goes viral', 'PR (Public Relations)', 1),
+  (79, 13, 'What would you rather learn next?', 1, 'Python and machine learning', 'AI & Data Science', 3),
+  (80, 13, 'What would you rather learn next?', 2, 'Algorithms and data structures', 'Problem Solving', 3),
+  (81, 13, 'What would you rather learn next?', 3, 'Linux, Docker and the cloud', 'DevOps & Cloud', 3),
+  (82, 13, 'What would you rather learn next?', 3, 'Linux, Docker and the cloud', 'Network & Cyber Security', 1),
+  (83, 13, 'What would you rather learn next?', 4, 'Swift or Kotlin', 'Native Mobile (Swift/Kotlin)', 3),
+  (84, 14, 'Talking to people you don''t know is…', 1, 'Fun, I''ll start the conversation', 'PR (Public Relations)', 2),
+  (85, 14, 'Talking to people you don''t know is…', 1, 'Fun, I''ll start the conversation', 'BD (Business Development)', 2),
+  (86, 14, 'Talking to people you don''t know is…', 2, 'Fine when I''m helping them', 'HR (Human Resources)', 2),
+  (87, 14, 'Talking to people you don''t know is…', 2, 'Fine when I''m helping them', 'Event Management', 1),
+  (88, 14, 'Talking to people you don''t know is…', 3, 'Easier when I can show something I made', 'Media', 2),
+  (89, 14, 'Talking to people you don''t know is…', 3, 'Easier when I can show something I made', 'Front End & UI/UX', 1),
+  (90, 14, 'Talking to people you don''t know is…', 4, 'Not my thing, give me a problem to solve', 'Problem Solving', 1),
+  (91, 14, 'Talking to people you don''t know is…', 4, 'Not my thing, give me a problem to solve', 'Back End', 1),
+  (92, 14, 'Talking to people you don''t know is…', 4, 'Not my thing, give me a problem to solve', 'AI & Data Science', 1),
+  (93, 14, 'Talking to people you don''t know is…', 4, 'Not my thing, give me a problem to solve', 'Network & Cyber Security', 1)
+),
+targets AS (
+  SELECT s.id AS season_id FROM seasons s
+  WHERE s.status <> 'draft'
+    AND EXISTS (SELECT 1 FROM committees c WHERE c.season_id = s.id)
+),
+qids AS (
+  SELECT t.season_id, d.q, d.qtext, gen_random_uuid() AS qid
+  FROM targets t CROSS JOIN (SELECT DISTINCT q, qtext FROM seed) d
+),
+aids AS (
+  SELECT t.season_id, d.q, d.a, d.atext, gen_random_uuid() AS aid
+  FROM targets t CROSS JOIN (SELECT DISTINCT q, a, atext FROM seed) d
+),
+pts AS (
+  SELECT t.season_id, s.q, s.a, s.r, c.sort_order, c.id AS committee_id, s.pts
+  FROM targets t
+  JOIN seed s ON s.target IS NOT NULL
+  JOIN committees c ON c.season_id = t.season_id
+    AND (lower(c.name) = lower(s.target) OR s.target = 'track:' || c.track)
+),
+answers AS (
+  SELECT a.season_id, a.q, jsonb_agg(jsonb_build_object(
+    'id', a.aid,
+    'text', a.atext,
+    'points', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('committeeId', p.committee_id, 'points', p.pts) ORDER BY p.r, p.sort_order)
+      FROM pts p WHERE p.season_id = a.season_id AND p.q = a.q AND p.a = a.a
+    ), '[]'::jsonb)
+  ) ORDER BY a.a) AS answers
+  FROM aids a GROUP BY a.season_id, a.q
+),
+questions AS (
+  SELECT q.season_id, jsonb_agg(jsonb_build_object('id', q.qid, 'text', q.qtext, 'answers', an.answers) ORDER BY q.q) AS questions
+  FROM qids q JOIN answers an ON an.season_id = q.season_id AND an.q = q.q
+  GROUP BY q.season_id
+),
+matched AS (
+  SELECT t.season_id, NOT EXISTS (
+    SELECT 1 FROM seed s
+    WHERE s.target IS NOT NULL AND s.target NOT LIKE 'track:%'
+      AND NOT EXISTS (SELECT 1 FROM committees c WHERE c.season_id = t.season_id AND lower(c.name) = lower(s.target))
+  ) AS ok
+  FROM targets t
+)
+INSERT INTO path_tests (season_id, published, intro, questions)
+SELECT qs.season_id, m.ok, 'Answer 14 quick questions about what you enjoy, and we''ll suggest the MSP paths that fit you best.', qs.questions
+FROM questions qs JOIN matched m ON m.season_id = qs.season_id;
+`,
+  },
 ];
