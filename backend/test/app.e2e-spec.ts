@@ -2951,5 +2951,205 @@ describe('MSP Tech Club API (e2e)', () => {
         answers: firstAnswers(t),
       }).expect(409);
     });
+
+    describe('managing', () => {
+      const path = async (n: number, rest = '') =>
+        A(`/seasons/${await seasonId(n)}/path-test${rest}`);
+      const save = async (n: number, body: object, t = president) =>
+        http()
+          .put(await path(n))
+          .set(bearer(t))
+          .send(body);
+      const publish = async (n: number, published: boolean) =>
+        http()
+          .post(await path(n, '/publish'))
+          .set(bearer(president))
+          .send({ published });
+      const uuid = () => crypto.randomUUID();
+      /** A valid test of `count` questions pointing at the given committees. */
+      const build = (count: number, committeeIds: string[]) => ({
+        intro: 'Hi',
+        questions: Array.from({ length: count }, (_, i) => ({
+          id: uuid(),
+          text: `Question ${i + 1}`,
+          answers: committeeIds.slice(0, 2).map((cid, j) => ({
+            id: uuid(),
+            text: `Answer ${j + 1}`,
+            points: [{ committeeId: cid, points: 2 }],
+          })),
+        })),
+      });
+      const addCommittee = async (n: number, name: string) =>
+        http()
+          .post(A(`/seasons/${await seasonId(n)}/committees`))
+          .set(bearer(president))
+          .send({
+            name,
+            track: 'technical',
+            icon: 'cpu',
+            description: '',
+            tasks: [],
+          })
+          .expect(201);
+
+      it('requires pathtest.manage', async () => {
+        const viewer = await inviteAndJoin(president, 'viewer-pt@test.dev', []);
+        await http()
+          .get(A('/path-tests/seasons'))
+          .set(bearer(viewer))
+          .expect(403);
+        expect((await save(26, build(3, []), viewer)).status).toBe(403);
+        await http().get(A('/path-tests/seasons')).expect(401);
+      });
+
+      it('counts finished tests anonymously', async () => {
+        const v = await adminView(26);
+        expect(v.usage.finished).toBeGreaterThanOrEqual(2);
+        expect(v.usage.top[0].count).toBeGreaterThanOrEqual(1);
+        expect(v.usage.top[0].name).toEqual(expect.any(String));
+      });
+
+      it('keeps archived seasons read-only', async () => {
+        const v = await adminView(26);
+        const ids = v.committees.map((c) => c.id);
+        for (const res of [
+          await save(26, build(3, ids)),
+          await publish(26, false),
+          await http()
+            .post(await path(26, '/copy'))
+            .set(bearer(president)),
+        ]) {
+          expect(res.status).toBe(400);
+          expect(JSON.stringify(res.body)).toMatch(/archived/);
+        }
+      });
+
+      it('copies the previous season, re-linking points by name', async () => {
+        let v27 = await adminView(27);
+        expect(v27.test).toBeNull();
+        expect(v27.previous).toMatchObject({ number: 26, hasTest: true });
+        if (!v27.committees.some((c) => c.name === 'Back End')) {
+          await addCommittee(27, 'Back End');
+        }
+        await addCommittee(27, 'Robotics');
+        v27 = await adminView(27);
+        const v26 = await adminView(26);
+        const have = new Set(v27.committees.map((c) => c.name.toLowerCase()));
+        const missing = v26.committees
+          .map((c) => c.name)
+          .filter((n) => !have.has(n.toLowerCase()))
+          .sort();
+        const res = await http()
+          .post(await path(27, '/copy'))
+          .set(bearer(president))
+          .expect(201);
+        const { test, dropped } = res.body as {
+          test: AdminTest;
+          dropped: string[];
+        };
+        expect(dropped).toEqual(missing);
+        expect(test.published).toBe(false);
+        expect(test.questions).toHaveLength(14);
+        const ids27 = new Set(v27.committees.map((c) => c.id));
+        const used = test.questions.flatMap((q) =>
+          q.answers.flatMap((a) => a.points.map((p) => p.committeeId)),
+        );
+        expect(used.length).toBeGreaterThan(0);
+        expect(used.every((id) => ids27.has(id))).toBe(true);
+        const backEnd = v27.committees.find((c) => c.name === 'Back End')!;
+        expect(used).toContain(backEnd.id);
+        // New ids, not the Season 26 ones.
+        expect(test.questions[0].id).not.toBe(v26.test!.questions[0].id);
+        await http()
+          .post(await path(27, '/copy'))
+          .set(bearer(president))
+          .expect(409);
+      });
+
+      it('validates a saved test', async () => {
+        const v27 = await adminView(27);
+        const ids = v27.committees.map((c) => c.id);
+        const v26 = await adminView(26);
+        const ok = build(3, ids);
+        const bad = async (body: object, msg?: RegExp) => {
+          const res = await save(27, body);
+          expect(res.status).toBe(400);
+          if (msg) expect(JSON.stringify(res.body)).toMatch(msg);
+        };
+        await bad({ intro: '', questions: [] });
+        const one = structuredClone(ok);
+        one.questions[0].answers = one.questions[0].answers.slice(0, 1);
+        await bad(one);
+        const six = structuredClone(ok);
+        six.questions[0].answers[0].points[0].points = 6;
+        await bad(six);
+        const twice = structuredClone(ok);
+        twice.questions[0].answers[0].points.push({
+          committeeId: ids[0],
+          points: 1,
+        });
+        await bad(twice);
+        const foreign = structuredClone(ok);
+        foreign.questions[0].answers[0].points[0].committeeId =
+          v26.committees[0].id;
+        await bad(foreign, /isn't part of/);
+        const dup = structuredClone(ok);
+        dup.questions[1].answers[0].id = dup.questions[0].answers[0].id;
+        await bad(dup);
+        await bad({ ...ok, intro: 'x'.repeat(501) });
+      });
+
+      it('publishes a saved test and serves it instead of the fallback', async () => {
+        const v27 = await adminView(27);
+        const ids = v27.committees.map((c) => c.id);
+        expect((await save(27, build(2, ids))).status).toBe(200);
+        const few = await publish(27, true);
+        expect(few.status).toBe(400);
+        expect(JSON.stringify(few.body)).toMatch(/at least 3/);
+        expect((await save(27, build(3, ids))).status).toBe(200);
+        const pub = await publish(27, true);
+        expect(pub.status).toBe(200);
+        expect((pub.body as AdminTest).published).toBe(true);
+        const t = await publicTest();
+        expect(t.season.number).toBe(27);
+        expect(t.questions).toHaveLength(3);
+        // Saving keeps it published and changes its version.
+        const savedRes = await save(27, build(3, ids));
+        expect(savedRes.status).toBe(200);
+        const saved = savedRes.body as AdminTest;
+        expect(saved.published).toBe(true);
+        const fresh = await publicTest();
+        expect(fresh.version).not.toBe(t.version);
+        await submit({
+          season: 27,
+          version: t.version,
+          answers: firstAnswers(fresh),
+        }).expect(409);
+      });
+
+      it('previews without counting', async () => {
+        const before = (await adminView(27)).usage.finished;
+        const t = await publicTest();
+        const res = await http()
+          .post(await path(27, '/preview'))
+          .set(bearer(president))
+          .send({ answers: firstAnswers(t) })
+          .expect(200);
+        expect((res.body as { results: Result[] }).results.length).toBe(2);
+        expect((await adminView(27)).usage.finished).toBe(before);
+      });
+
+      it('never serves a draft season', async () => {
+        expect((await publish(27, false)).status).toBe(200);
+        expect((await publicTest()).season.number).toBe(26);
+        const v29 = await adminView(29);
+        expect(v29.season.status).toBe('draft');
+        const ids = v29.committees.map((c) => c.id);
+        expect(ids.length).toBeGreaterThan(0);
+        expect((await save(29, build(3, [ids[0], ids[0]]))).status).toBe(200);
+        expect((await publish(29, true)).status).toBe(200);
+        expect((await publicTest()).season.number).toBe(26);
+      });
+    });
   });
 });
