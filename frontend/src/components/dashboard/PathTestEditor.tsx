@@ -9,7 +9,7 @@ export type Draft = { intro: string; questions: PathQuestion[] };
 
 const MAX_QUESTIONS = 30;
 const MAX_ANSWERS = 6;
-const MAX_POINTS = 6;
+const MAX_POINTS = 30;
 
 export const newAnswer = (): PathAnswer => ({ id: crypto.randomUUID(), text: "", points: [] });
 export const newQuestion = (): PathQuestion => ({

@@ -283,7 +283,8 @@ export default function PathTestAdminPage() {
         <PathTestEditor
           value={draft}
           committees={data.committees}
-          readOnly={readOnly}
+          // Locked while saving: the reload afterwards replaces the draft.
+          readOnly={readOnly || busy}
           onChange={(d) => {
             setDraft(d);
             setDirty(true);

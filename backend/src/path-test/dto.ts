@@ -58,8 +58,9 @@ export class AnswerDto {
   text!: string;
 
   @IsArray()
-  @ArrayMaxSize(6, {
-    message: 'An answer can give points to at most 6 committees.',
+  // Each committee at most once (checked in the service); 30 is a sanity cap.
+  @ArrayMaxSize(30, {
+    message: 'An answer can give points to at most 30 committees.',
   })
   @ValidateNested({ each: true })
   @Type(() => PointsDto)

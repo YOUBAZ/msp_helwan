@@ -3060,6 +3060,13 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(used).toContain(backEnd.id);
         // New ids, not the Season 26 ones.
         expect(test.questions[0].id).not.toBe(v26.test!.questions[0].id);
+        // The copy (whose Q1 answer gives points to every technical
+        // committee) can be saved back unchanged from the editor.
+        const resave = await save(27, {
+          intro: test.intro,
+          questions: test.questions,
+        });
+        expect(resave.status).toBe(200);
         await http()
           .post(await path(27, '/copy'))
           .set(bearer(president))
