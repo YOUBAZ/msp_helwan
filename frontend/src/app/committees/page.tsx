@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleCheck } from "lucide-react";
 import AccentBar from "@/components/AccentBar";
+import FindYourPathPromo from "@/components/path-test/FindYourPathPromo";
 import { committeeIcon, fetchCommittees } from "@/lib/committees";
 import type { Committee } from "@/lib/types";
 
@@ -77,6 +78,7 @@ export default async function CommitteesPage({
   return (
     <section className="py-24 bg-white">
       <div className="container mx-auto px-6">
+        <FindYourPathPromo variant="banner" />
         <div className="text-center mb-12">
           <h2 className="text-5xl font-black text-slate-900 mb-4 tracking-tighter uppercase">
             Our Specialized Squads

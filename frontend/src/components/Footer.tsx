@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { footerLinks } from "@/data/site";
+import { fetchPathTest } from "@/lib/path-test";
 import SocialIcons from "./SocialIcons";
 import ContactList from "./ContactList";
 import NewsletterForm from "./NewsletterForm";
 
-export default function Footer() {
+export default async function Footer() {
   const year = new Date().getFullYear();
+  // The path test link only shows while there is a published test.
+  const links = (await fetchPathTest())
+    ? [...footerLinks, { name: "Find Your Path", href: "/find-your-path" }]
+    : footerLinks;
 
   return (
     <footer className="bg-[#0f172a] text-slate-300 pt-20 pb-10 border-t border-slate-800">
@@ -30,7 +35,7 @@ export default function Footer() {
               Navigation
             </h4>
             <ul className="space-y-4">
-              {footerLinks.map((link) => (
+              {links.map((link) => (
                 <li key={link.href}>
                   <Link
                     href={link.href}

@@ -6,6 +6,7 @@ import UpcomingEvents from "@/components/events/UpcomingEvents";
 import ContactForm from "@/components/ContactForm";
 import ExploreButton from "@/components/ExploreButton";
 import SocialIcons from "@/components/SocialIcons";
+import FindYourPathPromo from "@/components/path-test/FindYourPathPromo";
 
 const highlights = [
   { label: "Dynamic Community", Icon: Users },
@@ -103,6 +104,9 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* "Find your path" test, when there is one */}
+      <FindYourPathPromo variant="section" />
 
       {/* Events: countdown + next events */}
       <UpcomingEvents />
