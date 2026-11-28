@@ -4,7 +4,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Calendar, CheckCircle2, Clock, MapPin, Ticket as TicketIcon, XCircle } from "lucide-react";
+import { ArrowLeft, Calendar, CalendarClock, CheckCircle2, Clock, MapPin, Ticket as TicketIcon, XCircle } from "lucide-react";
+import { isRecruitment } from "@/lib/interviews";
 import { api, ApiError } from "@/lib/api";
 import { formatCairo } from "@/lib/events";
 import type { Ticket } from "@/lib/types";
@@ -119,6 +120,14 @@ export default function TicketPage() {
                 <MapPin size={16} className="text-orange-600" /> {e.venue}
               </li>
             </ul>
+            {isRecruitment(e) && t.status === "confirmed" && !e.cancelled && (
+              <Link
+                href={`/tickets/${encodeURIComponent(code)}/interviews`}
+                className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-blue-900 text-white font-black text-xs uppercase tracking-widest hover:bg-orange-600 transition-all"
+              >
+                <CalendarClock size={16} /> Book or change your interviews
+              </Link>
+            )}
             {error && <p role="alert" className="text-red-600 text-sm font-bold">{error}</p>}
             {canCancel && (
               <button
