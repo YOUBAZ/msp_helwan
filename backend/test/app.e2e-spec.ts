@@ -11,7 +11,12 @@ import { PointsService } from '../src/points/points.service';
 import { cairoDate } from '../src/events/timeline';
 import { cairoLocalToUtc } from '../src/events/interviews/slots';
 import { InterviewsService } from '../src/events/interviews/interviews.service';
-import { interviewHolds } from '../src/db/schema';
+import {
+  eventRegistrations,
+  interviewBookings,
+  interviewHolds,
+} from '../src/db/schema';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../src/db/database';
 
 type Role = {
@@ -3627,6 +3632,7 @@ describe('MSP Tech Club API (e2e)', () => {
         });
     const mailsTo = (to: string) => outbox.filter((m) => m.to === to);
     let cand1Code = '';
+    let lateCode = '';
 
     describe('registering with interviews', () => {
       it('registers and books in one step, with one email', async () => {
@@ -3725,6 +3731,7 @@ describe('MSP Tech Club API (e2e)', () => {
           { committeeId: backEndId, startsAt: slot(1) },
         ]).expect(201);
         const body = res.body as RegResult;
+        lateCode = body.ticketCode;
         expect(body.status).toBe('waitlisted');
         expect(body.interviews).toBeUndefined();
       });
@@ -3750,6 +3757,113 @@ describe('MSP Tech Club API (e2e)', () => {
           { committeeId: backEndId, startsAt: slot(0) },
         ]).expect(201);
         expect((res.body as RegResult).interviews).toBeUndefined();
+      });
+    });
+
+    type TicketInterviews = {
+      open: boolean;
+      reason?: string;
+      bookings: {
+        id: string;
+        committeeId: string;
+        committee: string;
+        startsAt: string;
+        locked: boolean;
+      }[];
+      free: Record<string, string[]>;
+    };
+    const T = (code: string, rest = '') =>
+      `/api/tickets/${code}/interviews${rest}`;
+    const mine = async (code: string) =>
+      (await http().get(T(code)).expect(200)).body as TicketInterviews;
+
+    describe('booking page', () => {
+      it("shows the candidate's interviews", async () => {
+        const v = await mine(cand1Code);
+        expect(v.open).toBe(true);
+        expect(
+          v.bookings.map((b) => [b.committeeId, b.startsAt, b.locked]),
+        ).toEqual([
+          [backEndId, slot(0), false],
+          [devOpsId, slot(1), false],
+        ]);
+        expect(v.free[backEndId].length).toBeGreaterThan(0);
+      });
+
+      it('reschedules, refuses clashes, cancels and books again', async () => {
+        const before = mailsTo('cand1@test.dev').length;
+        const moved = await http()
+          .put(T(cand1Code, `/${backEndId}`))
+          .send({ startsAt: slot(1, 11) });
+        expect(moved.status).toBe(200);
+        expect(mailsTo('cand1@test.dev')).toHaveLength(before + 1);
+        expect(mailsTo('cand1@test.dev').at(-1)!.subject).toMatch(/moved/i);
+        const clash = await http()
+          .put(T(cand1Code, `/${devOpsId}`))
+          .send({ startsAt: slot(1, 11) });
+        expect(clash.status).toBe(409);
+        expect(JSON.stringify(clash.body)).toMatch(/another interview/);
+        await http()
+          .delete(T(cand1Code, `/${devOpsId}`))
+          .expect(204);
+        expect(mailsTo('cand1@test.dev').at(-1)!.subject).toMatch(/cancelled/i);
+        await http()
+          .put(T(cand1Code, `/${devOpsId}`))
+          .send({ startsAt: slot(2, 11) })
+          .expect(200);
+        expect(mailsTo('cand1@test.dev').at(-1)!.subject).toMatch(/booked/i);
+        expect(mailsTo('cand1@test.dev')).toHaveLength(before + 3);
+        const v = await mine(cand1Code);
+        expect(v.bookings.map((b) => [b.committeeId, b.startsAt])).toEqual([
+          [backEndId, slot(1, 11)],
+          [devOpsId, slot(2, 11)],
+        ]);
+      });
+
+      it('waits for a seat before booking', async () => {
+        const v = await mine(lateCode);
+        expect(v.open).toBe(false);
+        expect(v.reason).toMatch(/once you have a seat/);
+      });
+
+      it('locks interviews less than 24 hours away', async () => {
+        const soon = await recruitmentEvent(1, 1);
+        await saveSchedule(soon, {
+          seasonId,
+          days: [dayIn(1)],
+          dayStart: '00:00',
+          dayEnd: '01:00',
+          slotMinutes: 20,
+          panels: {},
+          open: false,
+        }).expect(200);
+        const code = (
+          (await candidate(soon, 'soon@test.dev').expect(201)).body as RegResult
+        ).ticketCode;
+        const [reg] = await idb()
+          .select()
+          .from(eventRegistrations)
+          .where(eq(eventRegistrations.ticketCode, code));
+        await idb()
+          .insert(interviewBookings)
+          .values({
+            eventId: soon,
+            registrationId: reg.id,
+            committeeId: backEndId,
+            startsAt: cairoLocalToUtc(dayIn(1), '00:00'),
+          });
+        expect((await mine(code)).bookings[0].locked).toBe(true);
+        for (const res of [
+          await http().delete(T(code, `/${backEndId}`)),
+          await http()
+            .put(T(code, `/${backEndId}`))
+            .send({
+              startsAt: cairoLocalToUtc(dayIn(1), '00:20').toISOString(),
+            }),
+        ]) {
+          expect(res.status).toBe(400);
+          expect(JSON.stringify(res.body)).toMatch(/less than 24 hours away/);
+        }
       });
     });
   });

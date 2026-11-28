@@ -160,3 +160,81 @@ export function reminderEmail(
     attachments: [{ filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' }],
   };
 }
+
+// ---------- Interviews ----------
+
+type InterviewItem = { committee: string; startsAt: Date };
+const at = (d: Date) => `${formatCairo(d)} (Cairo time)`;
+
+export function interviewBookedEmail(
+  p: Person,
+  e: { title: string },
+  i: InterviewItem,
+  link: string,
+): Mail {
+  return {
+    to: p.email,
+    subject: `Interview booked: ${i.committee}`,
+    html: layout({
+      heading: 'Your interview is booked',
+      paragraphs: [
+        `Hi ${first(p.name)}, your <b>${esc(i.committee)}</b> interview for <b>${esc(e.title)}</b> is booked.`,
+        `<b>When:</b> ${esc(at(i.startsAt))}`,
+        'Bring your ticket QR code on the day.',
+      ],
+      button: { label: 'See my interviews', url: link },
+    }),
+    text: `Your ${i.committee} interview for ${e.title} is booked: ${at(i.startsAt)}.\n\n${link}`,
+  };
+}
+
+export function interviewMovedEmail(
+  p: Person,
+  e: { title: string },
+  committee: string,
+  from: Date,
+  to: Date,
+  link: string,
+  byClub = false,
+): Mail {
+  const who = byClub ? 'The club moved' : 'You moved';
+  return {
+    to: p.email,
+    subject: `Interview moved: ${committee}`,
+    html: layout({
+      heading: 'Your interview time changed',
+      paragraphs: [
+        `Hi ${first(p.name)}, ${who.toLowerCase()} your <b>${esc(committee)}</b> interview for <b>${esc(e.title)}</b>.`,
+        `<b>Before:</b> ${esc(at(from))}`,
+        `<b>Now:</b> ${esc(at(to))}`,
+      ],
+      button: { label: 'See my interviews', url: link },
+    }),
+    text: `${who} your ${committee} interview for ${e.title}.\nBefore: ${at(from)}\nNow: ${at(to)}\n\n${link}`,
+  };
+}
+
+export function interviewCancelledEmail(
+  p: Person,
+  e: { title: string },
+  i: InterviewItem,
+  byClub: boolean,
+  link: string,
+): Mail {
+  const line = byClub
+    ? `the club cancelled your <b>${esc(i.committee)}</b> interview`
+    : `your <b>${esc(i.committee)}</b> interview is cancelled`;
+  return {
+    to: p.email,
+    subject: `Interview cancelled: ${i.committee}`,
+    html: layout({
+      heading: 'Interview cancelled',
+      paragraphs: [
+        `Hi ${first(p.name)}, ${line} for <b>${esc(e.title)}</b> (${esc(at(i.startsAt))}).`,
+        'You can book another time from your interviews page.',
+      ],
+      button: { label: 'Book another time', url: link },
+    }),
+    text: `${line.replace(/<[^>]+>/g, '')} for ${e.title} (${at(i.startsAt)}).\n\nBook another time: ${link}`,
+  };
+}

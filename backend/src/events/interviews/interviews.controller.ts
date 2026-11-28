@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Auth } from '../../access/auth.guard';
-import { BlockDto, HoldDto, ScheduleDto } from './dto';
+import { BlockDto, HoldDto, ScheduleDto, SlotTimeDto } from './dto';
 import { InterviewsService } from './interviews.service';
 
 /** Organisers: an event's interview schedule. Requires "interviews.manage". */
@@ -74,5 +74,35 @@ export class PublicInterviewsController {
     @Query('token') token = '',
   ) {
     return this.interviews.release(id, committeeId, token);
+  }
+}
+
+/** Public, by ticket code: the candidate's own interviews. */
+@Controller('tickets')
+export class TicketInterviewsController {
+  constructor(private readonly interviews: InterviewsService) {}
+
+  @Get(':code/interviews')
+  view(@Param('code') code: string) {
+    return this.interviews.ticketView(code);
+  }
+
+  @Put(':code/interviews/:committeeId')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  book(
+    @Param('code') code: string,
+    @Param('committeeId', ParseUUIDPipe) committeeId: string,
+    @Body() dto: SlotTimeDto,
+  ) {
+    return this.interviews.bookByTicket(code, committeeId, dto.startsAt);
+  }
+
+  @Delete(':code/interviews/:committeeId')
+  @HttpCode(204)
+  cancel(
+    @Param('code') code: string,
+    @Param('committeeId', ParseUUIDPipe) committeeId: string,
+  ) {
+    return this.interviews.cancelByTicket(code, committeeId);
   }
 }

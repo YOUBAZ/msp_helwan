@@ -10,7 +10,16 @@ import {
   type Committee,
   CommitteesService,
 } from '../../committees/committees.service';
+import { ConfigService } from '@nestjs/config';
+import { frontendUrl } from '../../common/frontend-url';
 import { DB, type Database } from '../../db/database';
+import { MailService } from '../../mail/mail.service';
+import {
+  interviewBookedEmail,
+  interviewCancelledEmail,
+  interviewMovedEmail,
+} from '../emails';
+import { ticketUrl } from '../tickets';
 import type { Tx } from '../../db/reorder';
 import { lockEvent } from '../lock';
 import {
@@ -34,6 +43,10 @@ import {
 } from './slots';
 
 const NOT_OPEN = "Interview booking isn't open yet.";
+const NO_SEAT = 'You can book once you have a seat.';
+const LOCKED =
+  'Your interview is less than 24 hours away. Please contact the club to change it.';
+const CLASH = 'You have another interview at that time.';
 const TAKEN = 'That time was just taken — pick another.';
 const NOT_BOOKABLE = "That time can't be booked. Pick one of the free times.";
 
@@ -79,10 +92,21 @@ export const panelsFor = (s: ScheduleRow, committeeId: string) =>
 
 @Injectable()
 export class InterviewsService {
+  private readonly site: string;
+
   constructor(
     @Inject(DB) private readonly db: Database,
     private readonly committees: CommitteesService,
-  ) {}
+    private readonly mail: MailService,
+    config: ConfigService,
+  ) {
+    this.site = frontendUrl(config);
+  }
+
+  /** The candidate's interviews page. */
+  bookingLink(code: string) {
+    return `${ticketUrl(this.site, code)}/interviews`;
+  }
 
   // ---------- Lookups ----------
 
@@ -576,5 +600,177 @@ export class InterviewsService {
     }
     await this.releaseToken(tx, row.eventId, token);
     return { booked, lost };
+  }
+
+  // ---------- Candidate: by ticket code ----------
+
+  private async byCode(code: string) {
+    const [r] = await this.db
+      .select()
+      .from(eventRegistrations)
+      .where(eq(eventRegistrations.ticketCode, code));
+    if (!r) throw new NotFoundException('Ticket not found.');
+    return r;
+  }
+
+  private async bookingsOf(conn: Conn, registrationId: string) {
+    return conn
+      .select()
+      .from(interviewBookings)
+      .where(eq(interviewBookings.registrationId, registrationId))
+      .orderBy(interviewBookings.startsAt);
+  }
+
+  async ticketView(code: string) {
+    const r = await this.byCode(code);
+    const e = await this.event(r.eventId);
+    const row = await this.scheduleRow(e.id);
+    const list = row ? await this.committeesOf(row.seasonId) : [];
+    const names = new Map(list.map((c) => [c.id, c.name]));
+    const now = new Date();
+    const bookings = (await this.bookingsOf(this.db, r.id)).map((b) => ({
+      id: b.id,
+      committeeId: b.committeeId,
+      committee: names.get(b.committeeId) ?? 'Committee',
+      startsAt: b.startsAt.toISOString(),
+      locked: b.startsAt.getTime() <= now.getTime() + CHANGE_CUTOFF_MS,
+    }));
+    const reason =
+      this.unavailable(e, row, list) ??
+      (r.status !== 'confirmed' ? NO_SEAT : null);
+    return {
+      event: { id: e.id, title: e.title },
+      status: r.status,
+      open: !reason,
+      ...(reason ? { reason } : {}),
+      committees: list.map((c) => ({
+        id: c.id,
+        name: c.name,
+        icon: c.icon,
+        track: c.track,
+      })),
+      bookings,
+      free: reason || !row ? {} : await this.free(this.db, row, list, now),
+    };
+  }
+
+  /** Book or reschedule one committee's interview (candidate). */
+  async bookByTicket(code: string, committeeId: string, startsAt: string) {
+    const r = await this.byCode(code);
+    const e0 = await this.event(r.eventId);
+    const plan = await this.plan(e0);
+    const now = new Date();
+    const at = new Date(startsAt);
+    let previous: Date | null = null;
+    let committee = '';
+    const e = await this.db.transaction(async (tx) => {
+      const e = await lockEvent(tx, r.eventId);
+      const mine = await this.bookingsOf(tx, r.id);
+      const existing = mine.find((b) => b.committeeId === committeeId);
+      if (
+        existing &&
+        existing.startsAt.getTime() <= now.getTime() + CHANGE_CUTOFF_MS
+      ) {
+        throw new BadRequestException(LOCKED);
+      }
+      const [current] = await tx
+        .select()
+        .from(eventRegistrations)
+        .where(eq(eventRegistrations.id, r.id));
+      if (current.status !== 'confirmed') {
+        throw new BadRequestException(NO_SEAT);
+      }
+      const row = await this.scheduleRow(e.id, tx);
+      if (!plan || !row || row.seasonId !== plan.row.seasonId) {
+        throw new BadRequestException(NOT_OPEN);
+      }
+      const c = plan.list.find((x) => x.id === committeeId);
+      if (!c) throw new BadRequestException(NOT_BOOKABLE);
+      committee = c.name;
+      if (existing && existing.startsAt.getTime() === at.getTime()) return e;
+      if (!(await this.bookableTime(tx, row, committeeId, at, now))) {
+        throw new BadRequestException(NOT_BOOKABLE);
+      }
+      if (
+        mine.some(
+          (b) =>
+            b.committeeId !== committeeId &&
+            b.startsAt.getTime() === at.getTime(),
+        )
+      ) {
+        throw new ConflictException(CLASH);
+      }
+      if (
+        (await this.used(tx, e.id, committeeId, at, now)) >=
+        panelsFor(row, committeeId)
+      ) {
+        throw new ConflictException(TAKEN);
+      }
+      if (existing) {
+        previous = existing.startsAt;
+        await tx
+          .update(interviewBookings)
+          .set({ startsAt: at, updatedAt: now, reminderSentAt: null })
+          .where(eq(interviewBookings.id, existing.id));
+      } else {
+        await tx.insert(interviewBookings).values({
+          eventId: e.id,
+          registrationId: r.id,
+          committeeId,
+          startsAt: at,
+        });
+      }
+      return e;
+    });
+    const link = this.bookingLink(code);
+    const from = previous as Date | null;
+    if (from && from.getTime() !== at.getTime()) {
+      await this.mail.send(
+        interviewMovedEmail(r, e, committee, from, at, link),
+      );
+    } else if (!from) {
+      await this.mail.send(
+        interviewBookedEmail(r, e, { committee, startsAt: at }, link),
+      );
+    }
+    return { committeeId, startsAt: at.toISOString() };
+  }
+
+  /** Cancel one committee's interview (candidate). */
+  async cancelByTicket(code: string, committeeId: string) {
+    const r = await this.byCode(code);
+    const e = await this.event(r.eventId);
+    const now = new Date();
+    const [b] = await this.db
+      .select()
+      .from(interviewBookings)
+      .where(
+        and(
+          eq(interviewBookings.registrationId, r.id),
+          eq(interviewBookings.committeeId, committeeId),
+        ),
+      );
+    if (!b) throw new NotFoundException('Interview not found.');
+    if (b.startsAt.getTime() <= now.getTime() + CHANGE_CUTOFF_MS) {
+      throw new BadRequestException(LOCKED);
+    }
+    const row = await this.scheduleRow(e.id);
+    const list = row ? await this.committeesOf(row.seasonId) : [];
+    await this.db
+      .delete(interviewBookings)
+      .where(eq(interviewBookings.id, b.id));
+    await this.mail.send(
+      interviewCancelledEmail(
+        r,
+        e,
+        {
+          committee:
+            list.find((c) => c.id === committeeId)?.name ?? 'Committee',
+          startsAt: b.startsAt,
+        },
+        false,
+        this.bookingLink(code),
+      ),
+    );
   }
 }

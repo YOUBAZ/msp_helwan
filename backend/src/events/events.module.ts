@@ -4,6 +4,7 @@ import { MediaModule } from '../media/media.module';
 import {
   AdminInterviewScheduleController,
   PublicInterviewsController,
+  TicketInterviewsController,
 } from './interviews/interviews.controller';
 import { InterviewsService } from './interviews/interviews.service';
 import {
@@ -27,6 +28,7 @@ import { RemindersController } from './reminders.controller';
     RemindersController,
     AdminInterviewScheduleController,
     PublicInterviewsController,
+    TicketInterviewsController,
   ],
   providers: [EventsService, RegistrationsService, InterviewsService],
   exports: [InterviewsService],
