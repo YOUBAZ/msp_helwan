@@ -1434,6 +1434,7 @@ describe('MSP Tech Club API (e2e)', () => {
       position: number | null;
       ticketUrl: string;
       checkedInAt: string | null;
+      hasAccount: boolean;
     };
     type CheckIn = {
       result: string;
@@ -1466,6 +1467,17 @@ describe('MSP Tech Club API (e2e)', () => {
           .send({ code })
           .expect(200)
       ).body as CheckIn;
+
+    it('flags registrants who already have an MSP account', async () => {
+      const ev = await openEvent();
+      // The President's account email, typed in a different case.
+      await register(ev.id, 'BOSS@test.dev').expect(201);
+      await register(ev.id, 'newcomer@test.dev').expect(201);
+      const list = await regs(ev.id);
+      const by = (email: string) => list.find((r) => r.email === email)!;
+      expect(by('boss@test.dev').hasAccount).toBe(true);
+      expect(by('newcomer@test.dev').hasAccount).toBe(false);
+    });
 
     it('lets a check-in-only role list and check in, nothing more', async () => {
       const role = (

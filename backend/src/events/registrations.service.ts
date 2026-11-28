@@ -11,7 +11,7 @@ import { uniqueViolation } from '../access/roles.service';
 import { frontendUrl } from '../common/frontend-url';
 import { DB, type Database } from '../db/database';
 import type { Tx } from '../db/reorder';
-import { eventRegistrations, events } from '../db/schema';
+import { eventRegistrations, events, users } from '../db/schema';
 import { PointsService } from '../points/points.service';
 import { MailService } from '../mail/mail.service';
 import type { UpdateEventDto } from './dto';
@@ -489,6 +489,19 @@ export class RegistrationsService {
       .where(eq(eventRegistrations.eventId, eventId))
       .orderBy(asc(eventRegistrations.createdAt));
     const row = await this.events.row(eventId);
+    // Registrants who already have an account (active or not) can't be
+    // invited again. Both emails are stored lower-case.
+    const emails = [...new Set(rows.map((r) => r.email))];
+    const members = new Set(
+      emails.length
+        ? (
+            await this.db
+              .select({ email: users.email })
+              .from(users)
+              .where(inArray(users.email, emails))
+          ).map((u) => u.email)
+        : [],
+    );
     let waiting = 0;
     return {
       event,
@@ -505,6 +518,7 @@ export class RegistrationsService {
         answers: canManage ? r.answers : undefined,
         createdAt: r.createdAt,
         checkedInAt: r.checkedInAt,
+        hasAccount: members.has(r.email),
       })),
     };
   }

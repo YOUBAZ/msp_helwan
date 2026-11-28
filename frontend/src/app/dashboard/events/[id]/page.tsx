@@ -53,6 +53,8 @@ type Reg = {
   ticketUrl?: string;
   createdAt: string;
   checkedInAt: string | null;
+  /** Already has an MSP account, so there's nobody to invite. */
+  hasAccount: boolean;
 };
 
 export default function EventEditorPage() {
@@ -602,7 +604,8 @@ function Registrations({ id }: { id: string }) {
                     <Copy size={14} /> {copied === r.id ? "Copied" : "Ticket link"}
                   </Button>
                 )}
-                {canInvite && r.status !== "cancelled" && (
+                {canInvite && r.hasAccount && <Badge tone="blue">Has an account</Badge>}
+                {canInvite && r.status !== "cancelled" && !r.hasAccount && (
                   <Button
                     variant="ghost"
                     title={invited[r.email] ? `Invitation pending (${invited[r.email]}). Click to send a new one.` : "Invite to an MSP account with a role"}
