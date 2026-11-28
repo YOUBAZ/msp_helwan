@@ -27,6 +27,7 @@ import type { Tx } from '../../db/reorder';
 import { lockEvent } from '../lock';
 import {
   committeeLeaders,
+  committees as committeesTable,
   eventRegistrations,
   events,
   interviewBlocks,
@@ -1079,5 +1080,70 @@ export class InterviewsService {
         this.bookingLink(r.ticketCode),
       ),
     );
+  }
+
+  // ---------- Used by registrations: lists, cancellations ----------
+
+  private async briefs(conn: Conn, where: ReturnType<typeof eq>) {
+    const rows = await conn
+      .select({
+        registrationId: interviewBookings.registrationId,
+        committeeId: interviewBookings.committeeId,
+        committee: committeesTable.name,
+        startsAt: interviewBookings.startsAt,
+      })
+      .from(interviewBookings)
+      .innerJoin(
+        committeesTable,
+        eq(committeesTable.id, interviewBookings.committeeId),
+      )
+      .where(where)
+      .orderBy(interviewBookings.startsAt);
+    const out = new Map<string, BookingBrief[]>();
+    for (const r of rows) {
+      const list = out.get(r.registrationId) ?? [];
+      list.push({
+        committeeId: r.committeeId,
+        committee: r.committee,
+        startsAt: r.startsAt.toISOString(),
+      });
+      out.set(r.registrationId, list);
+    }
+    return out;
+  }
+
+  /** Interviews per registration, in time order. */
+  async ofRegistrations(ids: string[], conn: Conn = this.db) {
+    if (ids.length === 0) return new Map<string, BookingBrief[]>();
+    return this.briefs(conn, inArray(interviewBookings.registrationId, ids));
+  }
+
+  async deleteForRegistration(tx: Tx, registrationId: string) {
+    const list =
+      (
+        await this.briefs(
+          tx,
+          eq(interviewBookings.registrationId, registrationId),
+        )
+      ).get(registrationId) ?? [];
+    await tx
+      .delete(interviewBookings)
+      .where(eq(interviewBookings.registrationId, registrationId));
+    return list;
+  }
+
+  async deleteForEvent(tx: Tx, eventId: string) {
+    const map = await this.briefs(tx, eq(interviewBookings.eventId, eventId));
+    await tx
+      .delete(interviewBookings)
+      .where(eq(interviewBookings.eventId, eventId));
+    await tx.delete(interviewHolds).where(eq(interviewHolds.eventId, eventId));
+    return map;
+  }
+
+  async deleteExpiredHolds(now: Date) {
+    await this.db
+      .delete(interviewHolds)
+      .where(lt(interviewHolds.expiresAt, now));
   }
 }

@@ -11,15 +11,24 @@ import { uniqueViolation } from '../access/roles.service';
 import { frontendUrl } from '../common/frontend-url';
 import { DB, type Database } from '../db/database';
 import type { Tx } from '../db/reorder';
-import { eventRegistrations, events, users } from '../db/schema';
+import {
+  eventRegistrations,
+  events,
+  interviewBookings,
+  interviewSchedules,
+  users,
+} from '../db/schema';
 import { PointsService } from '../points/points.service';
 import { MailService } from '../mail/mail.service';
 import type { UpdateEventDto } from './dto';
 import {
   eventCancelledEmail,
   eventChangedEmail,
+  interviewReminderEmail,
+  notBookedEmail,
   registrationCancelledEmail,
   reminderEmail,
+  selfCancelledEmail,
   ticketEmail,
   waitlistedEmail,
 } from './emails';
@@ -306,6 +315,7 @@ export class RegistrationsService {
   /** Cancel a registration and give freed seats to the waiting list. */
   private async cancelRegistration(r: Registration, mustBeUpcoming: boolean) {
     let promoted: Registration[] = [];
+    let removed: BookingBrief[] = [];
     let event!: EventRow;
     await this.db.transaction(async (tx) => {
       event = await this.lockEvent(tx, r.eventId);
@@ -323,6 +333,7 @@ export class RegistrationsService {
         .update(eventRegistrations)
         .set({ status: 'cancelled', cancelledAt: new Date() })
         .where(eq(eventRegistrations.id, r.id));
+      removed = await this.interviews.deleteForRegistration(tx, r.id);
       // Freed seats go to the waiting list only while the event is still
       // ahead: nobody wants "a seat opened up" for an event that's over.
       if (
@@ -334,12 +345,17 @@ export class RegistrationsService {
       }
     });
     for (const p of promoted) await this.sendTicket(p, event, true);
-    return event;
+    return { event, removed };
   }
 
   async cancelByTicket(code: string) {
     const r = await this.byCode(code);
-    await this.cancelRegistration(r, true);
+    const before = r.status;
+    const { event, removed } = await this.cancelRegistration(r, true);
+    // Recruitment candidates get a record of what was cancelled.
+    if (before !== 'cancelled' && isRecruitment(event)) {
+      await this.mail.send(selfCancelledEmail(r, event, removed));
+    }
     return { status: 'cancelled' as const };
   }
 
@@ -351,8 +367,8 @@ export class RegistrationsService {
       .where(eq(eventRegistrations.id, registrationId));
     if (!r) throw new NotFoundException('Registration not found.');
     if (r.status === 'cancelled') return;
-    const event = await this.cancelRegistration(r, false);
-    await this.mail.send(registrationCancelledEmail(r, event));
+    const { event, removed } = await this.cancelRegistration(r, false);
+    await this.mail.send(registrationCancelledEmail(r, event, removed));
   }
 
   // ---------- Event changes that affect registrants ----------
@@ -472,10 +488,17 @@ export class RegistrationsService {
         })
         .where(eq(events.id, id));
     }
-    await this.sendCancelNotices(e);
+    const removed = await this.db.transaction((tx) =>
+      this.interviews.deleteForEvent(tx, id),
+    );
+    await this.sendCancelNotices(e, Infinity, removed);
   }
 
-  private async sendCancelNotices(e: EventRow, deadline = Infinity) {
+  private async sendCancelNotices(
+    e: EventRow,
+    deadline = Infinity,
+    interviews = new Map<string, BookingBrief[]>(),
+  ) {
     const pending = await this.db
       .select()
       .from(eventRegistrations)
@@ -494,7 +517,9 @@ export class RegistrationsService {
         remaining++;
         return;
       }
-      if (!(await this.mail.send(eventCancelledEmail(r, e)))) {
+      if (
+        !(await this.mail.send(eventCancelledEmail(r, e, interviews.get(r.id))))
+      ) {
         failed++;
         return;
       }
@@ -545,6 +570,7 @@ export class RegistrationsService {
           ).map((u) => u.email)
         : [],
     );
+    const booked = await this.interviews.ofRegistrations(rows.map((r) => r.id));
     let waiting = 0;
     return {
       event,
@@ -562,6 +588,7 @@ export class RegistrationsService {
         createdAt: r.createdAt,
         checkedInAt: r.checkedInAt,
         hasAccount: members.has(r.email),
+        interviews: booked.get(r.id) ?? [],
       })),
     };
   }
@@ -655,7 +682,16 @@ export class RegistrationsService {
     return { checkedIn: c.checkedIn, confirmed: c.confirmed };
   }
 
+  /** A scan result, plus the candidate's interviews for this event. */
   private async checkinRow(eventId: string, r: Registration | undefined) {
+    const result = await this.checkinResult(eventId, r);
+    if (!r || r.eventId !== eventId) return result;
+    const interviews =
+      (await this.interviews.ofRegistrations([r.id])).get(r.id) ?? [];
+    return { ...result, interviews };
+  }
+
+  private async checkinResult(eventId: string, r: Registration | undefined) {
     const brief = (x: Registration) => ({
       id: x.id,
       name: x.name,
@@ -749,7 +785,19 @@ export class RegistrationsService {
           lt(events.startsAt, new Date(now.getTime() + 3 * 24 * 3600 * 1000)),
         ),
       );
-    const due = soon.filter((e) => startsTomorrowInCairo(e.startsAt, now));
+    const scheduled = new Set(
+      (
+        await this.db
+          .select({ eventId: interviewSchedules.eventId })
+          .from(interviewSchedules)
+      ).map((s) => s.eventId),
+    );
+    // Recruitment events with interviews get the interview reminder instead.
+    const due = soon.filter(
+      (e) =>
+        startsTomorrowInCairo(e.startsAt, now) &&
+        !(isRecruitment(e) && scheduled.has(e.id)),
+    );
     const deadline = startedAt + budgetMs;
     let sent = 0;
     let failed = 0;
@@ -787,6 +835,12 @@ export class RegistrationsService {
       });
     }
 
+    const iv = await this.sendInterviewReminders(now, deadline);
+    sent += iv.sent;
+    failed += iv.failed;
+    remaining += iv.remaining;
+    await this.interviews.deleteExpiredHolds(now);
+
     // Finish cancellation emails that didn't all go out when the board
     // cancelled (failed sends or a request that ran out of time).
     const cancelled = await this.db
@@ -817,4 +871,121 @@ export class RegistrationsService {
     }
     return { sent, failed, remaining };
   }
+
+  /**
+   * Interview emails from the daily cron: the day before each interview day,
+   * one reminder per candidate; two days before the first interview day, one
+   * nudge to confirmed candidates who haven't booked.
+   */
+  private async sendInterviewReminders(now: Date, deadline: number) {
+    let sent = 0;
+    let failed = 0;
+    let remaining = 0;
+    const tomorrow = cairoDayPlus(now, 1);
+    const inTwo = cairoDayPlus(now, 2);
+    const rows = await this.db
+      .select({ s: interviewSchedules, e: events })
+      .from(interviewSchedules)
+      .innerJoin(events, eq(events.id, interviewSchedules.eventId));
+    for (const { s, e } of rows) {
+      if (!e.published || e.cancelledAt || !isRecruitment(e)) continue;
+      const regs = await this.db
+        .select()
+        .from(eventRegistrations)
+        .where(
+          and(
+            eq(eventRegistrations.eventId, e.id),
+            eq(eventRegistrations.status, 'confirmed'),
+          ),
+        );
+      const booked = await this.interviews.ofRegistrations(
+        regs.map((r) => r.id),
+      );
+      // Day-before reminders.
+      if (s.days.includes(tomorrow)) {
+        const pending = await this.db
+          .select()
+          .from(interviewBookings)
+          .where(
+            and(
+              eq(interviewBookings.eventId, e.id),
+              isNull(interviewBookings.reminderSentAt),
+            ),
+          );
+        const due = new Set(
+          pending
+            .filter((b) => cairoDate(b.startsAt) === tomorrow)
+            .map((b) => b.registrationId),
+        );
+        await eachLimited(
+          regs.filter((r) => due.has(r.id)),
+          MAIL_CONCURRENCY,
+          async (r) => {
+            if (Date.now() > deadline) {
+              remaining++;
+              return;
+            }
+            const items = (booked.get(r.id) ?? []).filter(
+              (b) => cairoDate(new Date(b.startsAt)) === tomorrow,
+            );
+            const ok = await this.mail.send(
+              interviewReminderEmail(
+                r,
+                e,
+                items,
+                this.bookingLink(r.ticketCode),
+              ),
+            );
+            if (!ok) {
+              failed++;
+              return;
+            }
+            const ids = pending
+              .filter(
+                (b) =>
+                  b.registrationId === r.id &&
+                  cairoDate(b.startsAt) === tomorrow,
+              )
+              .map((b) => b.id);
+            await this.db
+              .update(interviewBookings)
+              .set({ reminderSentAt: new Date() })
+              .where(inArray(interviewBookings.id, ids));
+            sent++;
+          },
+        );
+      }
+      // "You haven't booked yet", once.
+      if (s.open && s.days[0] === inTwo) {
+        const idle = regs.filter(
+          (r) => !booked.has(r.id) && !r.interviewNudgeSentAt,
+        );
+        await eachLimited(idle, MAIL_CONCURRENCY, async (r) => {
+          if (Date.now() > deadline) {
+            remaining++;
+            return;
+          }
+          const ok = await this.mail.send(
+            notBookedEmail(r, e, this.bookingLink(r.ticketCode)),
+          );
+          if (!ok) {
+            failed++;
+            return;
+          }
+          await this.db
+            .update(eventRegistrations)
+            .set({ interviewNudgeSentAt: new Date() })
+            .where(eq(eventRegistrations.id, r.id));
+          sent++;
+        });
+      }
+    }
+    return { sent, failed, remaining };
+  }
+}
+
+/** The Cairo calendar day `n` days after `now`'s, as YYYY-MM-DD. */
+function cairoDayPlus(now: Date, n: number): string {
+  const [y, m, d] = cairoDate(now).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }

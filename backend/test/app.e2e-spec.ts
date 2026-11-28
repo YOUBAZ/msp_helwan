@@ -11,6 +11,7 @@ import { PointsService } from '../src/points/points.service';
 import { cairoDate } from '../src/events/timeline';
 import { cairoLocalToUtc } from '../src/events/interviews/slots';
 import { InterviewsService } from '../src/events/interviews/interviews.service';
+import { RegistrationsService } from '../src/events/registrations.service';
 import {
   eventRegistrations,
   interviewBookings,
@@ -4007,6 +4008,127 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(v.needsMoving).toEqual([cand4.id]);
         await saveSchedule(eventId, baseSchedule()).expect(200);
         expect((await board(eventId)).needsMoving).toEqual([]);
+      });
+    });
+
+    describe('cancelling, check-in and reminders', () => {
+      const regOf = async (email: string, ev = eventId) =>
+        (
+          await idb()
+            .select()
+            .from(eventRegistrations)
+            .where(eq(eventRegistrations.email, email))
+        ).find((r) => r.eventId === ev)!;
+      const bookingsOfReg = async (id: string) =>
+        idb()
+          .select()
+          .from(interviewBookings)
+          .where(eq(interviewBookings.registrationId, id));
+      type Scan = {
+        result: string;
+        interviews?: { committee: string; startsAt: string }[];
+      };
+
+      it('cancels the interviews of a self-cancelled registration', async () => {
+        const r = await regOf('cand4@test.dev');
+        expect((await bookingsOfReg(r.id)).length).toBeGreaterThan(0);
+        await http().post(`/api/tickets/${r.ticketCode}/cancel`).expect(200);
+        expect(await bookingsOfReg(r.id)).toEqual([]);
+        const mail = mailsTo('cand4@test.dev').at(-1)!;
+        expect(mail.subject).toMatch(/cancelled/i);
+        expect(mail.html).toContain('Back End');
+      });
+
+      it('lists cancelled interviews when the board cancels someone', async () => {
+        const r = await regOf('nobook@test.dev');
+        await http()
+          .post(`/api/admin/registrations/${r.id}/cancel`)
+          .set(bearer(president))
+          .expect(204);
+        expect(await bookingsOfReg(r.id)).toEqual([]);
+        expect(mailsTo('nobook@test.dev').at(-1)!.html).toContain('Back End');
+      });
+
+      it('deletes interviews when the event is cancelled', async () => {
+        const [full] = await idb()
+          .select()
+          .from(eventRegistrations)
+          .where(eq(eventRegistrations.email, 'seat@test.dev'));
+        expect((await bookingsOfReg(full.id)).length).toBe(1);
+        await http()
+          .post(EV(`/${full.eventId}/cancel`))
+          .set(bearer(president))
+          .expect(200);
+        expect(await bookingsOfReg(full.id)).toEqual([]);
+        const mail = mailsTo('seat@test.dev').at(-1)!;
+        expect(mail.subject).toMatch(/Event cancelled/);
+        expect(mail.html).toContain('Back End');
+      });
+
+      it('shows interviews when scanning, even the second time', async () => {
+        const r = await regOf('cand1@test.dev');
+        const scan = async () =>
+          (
+            await http()
+              .post(`/api/admin/events/${eventId}/checkin`)
+              .set(bearer(president))
+              .send({ code: r.ticketCode })
+              .expect(200)
+          ).body as Scan;
+        const first = await scan();
+        expect(first.result).toBe('checked_in');
+        expect(first.interviews!.map((i) => i.committee)).toEqual([
+          'Back End',
+          'DevOps & Cloud',
+        ]);
+        const again = await scan();
+        expect(again.result).toBe('already');
+        expect(again.interviews).toHaveLength(2);
+        const list = (
+          await http()
+            .get(`/api/admin/events/${eventId}/registrations`)
+            .set(bearer(president))
+            .expect(200)
+        ).body as {
+          registrations: { email: string; interviews: unknown[] }[];
+        };
+        expect(
+          list.registrations.find((x) => x.email === 'cand1@test.dev')!
+            .interviews,
+        ).toHaveLength(2);
+      });
+
+      it('nudges candidates who have not booked, once', async () => {
+        const service = app.get(RegistrationsService);
+        const now = cairoLocalToUtc(dayIn(8), '09:00');
+        await service.sendReminders(now);
+        const nudges = (to: string) =>
+          mailsTo(to).filter((m) => /book your interview/i.test(m.subject));
+        expect(nudges('cand3@test.dev')).toHaveLength(1);
+        expect(nudges('cand2@test.dev')).toHaveLength(0);
+        await service.sendReminders(now);
+        expect(nudges('cand3@test.dev')).toHaveLength(1);
+      });
+
+      it('reminds candidates the day before their interviews', async () => {
+        const service = app.get(RegistrationsService);
+        const now = cairoLocalToUtc(dayIn(9), '09:00');
+        const tomorrowSubject = /^Tomorrow:/;
+        await service.sendReminders(now);
+        const reminders = (to: string) =>
+          mailsTo(to).filter((m) => /interview tomorrow/i.test(m.subject));
+        expect(reminders('cand2@test.dev')).toHaveLength(1);
+        expect(reminders('cand2@test.dev')[0].html).toContain('Back End');
+        // cand1's interviews are the day after.
+        expect(reminders('cand1@test.dev')).toHaveLength(0);
+        // No generic "Tomorrow:" email for a Recruitment event with a schedule.
+        expect(
+          mailsTo('cand2@test.dev').some((m) =>
+            tomorrowSubject.test(m.subject),
+          ),
+        ).toBe(false);
+        await service.sendReminders(now);
+        expect(reminders('cand2@test.dev')).toHaveLength(1);
       });
     });
   });

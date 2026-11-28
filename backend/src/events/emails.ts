@@ -11,6 +11,22 @@ const details = (e: Ev) => [
   `<b>Where:</b> ${esc(e.venue)}`,
 ];
 const first = (name: string) => esc(name.split(' ')[0]);
+type Cancelled = { committee: string; startsAt: string };
+const cancelledLines = (list: Cancelled[] = []) =>
+  list.map(
+    (i) => `${i.committee}: ${formatCairo(new Date(i.startsAt))} (Cairo time)`,
+  );
+const cancelledHtml = (list?: Cancelled[]) =>
+  list?.length
+    ? [
+        '<b>Your interviews were cancelled too:</b><br>' +
+          cancelledLines(list).map(esc).join('<br>'),
+      ]
+    : [];
+const cancelledText = (list?: Cancelled[]) =>
+  list?.length
+    ? `\n\nYour interviews were cancelled too:\n${cancelledLines(list).join('\n')}`
+    : '';
 
 /** Ticket with the QR code attached (confirmed, or promoted from the waiting list). */
 type Interview = { committee: string; startsAt: string };
@@ -105,7 +121,11 @@ export function eventChangedEmail(p: Person, e: Ev, link: string): Mail {
   };
 }
 
-export function eventCancelledEmail(p: Person, e: Ev): Mail {
+export function eventCancelledEmail(
+  p: Person,
+  e: Ev,
+  interviews?: Cancelled[],
+): Mail {
   return {
     to: p.email,
     subject: `Event cancelled: ${e.title}`,
@@ -113,14 +133,19 @@ export function eventCancelledEmail(p: Person, e: Ev): Mail {
       heading: 'This event has been cancelled',
       paragraphs: [
         `Hi ${first(p.name)}, we're sorry: <b>${esc(e.title)}</b> (${esc(when(e))}) has been cancelled.`,
+        ...cancelledHtml(interviews),
         'Follow MSP Tech Club for upcoming events.',
       ],
     }),
-    text: `Sorry, ${e.title} (${when(e)}) has been cancelled.`,
+    text: `Sorry, ${e.title} (${when(e)}) has been cancelled.${cancelledText(interviews)}`,
   };
 }
 
-export function registrationCancelledEmail(p: Person, e: Ev): Mail {
+export function registrationCancelledEmail(
+  p: Person,
+  e: Ev,
+  interviews?: Cancelled[],
+): Mail {
   return {
     to: p.email,
     subject: `Registration cancelled: ${e.title}`,
@@ -128,10 +153,11 @@ export function registrationCancelledEmail(p: Person, e: Ev): Mail {
       heading: 'Your registration was cancelled',
       paragraphs: [
         `Hi ${first(p.name)}, your registration for <b>${esc(e.title)}</b> was cancelled by the organisers.`,
+        ...cancelledHtml(interviews),
         'If you think this is a mistake, reply to this email.',
       ],
     }),
-    text: `Your registration for ${e.title} was cancelled by the organisers. Reply to this email if you think this is a mistake.`,
+    text: `Your registration for ${e.title} was cancelled by the organisers. Reply to this email if you think this is a mistake.${cancelledText(interviews)}`,
   };
 }
 
@@ -236,5 +262,69 @@ export function interviewCancelledEmail(
       button: { label: 'Book another time', url: link },
     }),
     text: `${line.replace(/<[^>]+>/g, '')} for ${e.title} (${at(i.startsAt)}).\n\nBook another time: ${link}`,
+  };
+}
+
+/** The candidate cancelled their own registration (Recruitment events). */
+export function selfCancelledEmail(
+  p: Person,
+  e: Ev,
+  interviews: Cancelled[],
+): Mail {
+  return {
+    to: p.email,
+    subject: `Registration cancelled: ${e.title}`,
+    html: layout({
+      heading: 'Your registration is cancelled',
+      paragraphs: [
+        `Hi ${first(p.name)}, your registration for <b>${esc(e.title)}</b> is cancelled, as you asked.`,
+        ...cancelledHtml(interviews),
+      ],
+    }),
+    text: `Your registration for ${e.title} is cancelled, as you asked.${cancelledText(interviews)}`,
+  };
+}
+
+export function interviewReminderEmail(
+  p: Person,
+  e: { title: string; venue: string },
+  items: Cancelled[],
+  link: string,
+): Mail {
+  const lines = cancelledLines(items);
+  return {
+    to: p.email,
+    subject: `Interview tomorrow: ${e.title}`,
+    html: layout({
+      heading: `Good luck tomorrow, ${first(p.name)}!`,
+      paragraphs: [
+        `A reminder of your interview${items.length > 1 ? 's' : ''} for <b>${esc(e.title)}</b>:`,
+        lines.map(esc).join('<br>'),
+        `<b>Where:</b> ${esc(e.venue)}`,
+        'Bring your ticket QR code.',
+      ],
+      button: { label: 'See my interviews', url: link },
+    }),
+    text: `Your interviews for ${e.title} tomorrow:\n${lines.join('\n')}\nWhere: ${e.venue}\n\n${link}`,
+  };
+}
+
+export function notBookedEmail(
+  p: Person,
+  e: { title: string },
+  link: string,
+): Mail {
+  return {
+    to: p.email,
+    subject: `Book your interview: ${e.title}`,
+    html: layout({
+      heading: "You haven't booked your interview yet",
+      paragraphs: [
+        `Hi ${first(p.name)}, you're registered for <b>${esc(e.title)}</b> but haven't picked an interview time yet.`,
+        'Interviews start in two days. Pick a time while there are free places.',
+      ],
+      button: { label: 'Book my interview', url: link },
+    }),
+    text: `You're registered for ${e.title} but haven't booked an interview yet. Interviews start in two days.\n\nBook now: ${link}`,
   };
 }
