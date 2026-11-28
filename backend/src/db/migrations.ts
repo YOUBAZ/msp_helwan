@@ -567,4 +567,61 @@ SELECT qs.season_id, m.ok, 'Answer 14 quick questions about what you enjoy, and 
 FROM questions qs JOIN matched m ON m.season_id = qs.season_id;
 `,
   },
+  {
+    // Interview booking for Recruitment events, and committee leaders.
+    id: '012_interviews',
+    sql: `
+CREATE TABLE committee_leaders (
+  committee_id uuid NOT NULL REFERENCES committees(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (committee_id, user_id),
+  CHECK (role IN ('head', 'vice'))
+);
+CREATE UNIQUE INDEX committee_leaders_one_head ON committee_leaders (committee_id) WHERE role = 'head';
+CREATE TABLE interview_schedules (
+  event_id uuid PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+  season_id uuid NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+  days jsonb NOT NULL,
+  day_start text NOT NULL,
+  day_end text NOT NULL,
+  slot_minutes integer NOT NULL,
+  panels jsonb NOT NULL DEFAULT '{}'::jsonb,
+  open boolean NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE interview_blocks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  committee_id uuid REFERENCES committees(id) ON DELETE CASCADE,
+  starts_at timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX interview_blocks_committee ON interview_blocks (event_id, committee_id, starts_at) WHERE committee_id IS NOT NULL;
+CREATE UNIQUE INDEX interview_blocks_all ON interview_blocks (event_id, starts_at) WHERE committee_id IS NULL;
+CREATE TABLE interview_bookings (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  registration_id uuid NOT NULL REFERENCES event_registrations(id) ON DELETE CASCADE,
+  committee_id uuid NOT NULL REFERENCES committees(id) ON DELETE CASCADE,
+  starts_at timestamptz NOT NULL,
+  reminder_sent_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX interview_bookings_one_per_committee ON interview_bookings (registration_id, committee_id);
+CREATE INDEX interview_bookings_event_time ON interview_bookings (event_id, starts_at);
+CREATE TABLE interview_holds (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  committee_id uuid NOT NULL REFERENCES committees(id) ON DELETE CASCADE,
+  starts_at timestamptz NOT NULL,
+  token text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX interview_holds_one_per_committee ON interview_holds (event_id, committee_id, token);
+ALTER TABLE event_registrations ADD COLUMN interview_nudge_sent_at timestamptz;
+`,
+  },
 ];

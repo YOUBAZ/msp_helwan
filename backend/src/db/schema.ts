@@ -284,6 +284,10 @@ export const eventRegistrations = pgTable('event_registrations', {
   cancelNoticeSentAt: timestamp('cancel_notice_sent_at', {
     withTimezone: true,
   }),
+  /** "You haven't booked your interview yet" sent (Recruitment events). */
+  interviewNudgeSentAt: timestamp('interview_nudge_sent_at', {
+    withTimezone: true,
+  }),
 });
 
 export const eventCovers = pgTable('event_covers', {
@@ -369,5 +373,87 @@ export const pathTestResults = pgTable('path_test_results', {
   topCommitteeId: uuid('top_committee_id').references(() => committees.id, {
     onDelete: 'set null',
   }),
+  createdAt: createdAt(),
+});
+
+/** A committee's Head (one) and Vice-heads (any), per season via the committee. */
+export const committeeLeaders = pgTable(
+  'committee_leaders',
+  {
+    committeeId: uuid('committee_id')
+      .notNull()
+      .references(() => committees.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').$type<'head' | 'vice'>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.committeeId, t.userId] })],
+);
+
+/** A Recruitment event's interview schedule (Cairo local times). */
+export const interviewSchedules = pgTable('interview_schedules', {
+  eventId: uuid('event_id')
+    .primaryKey()
+    .references(() => events.id, { onDelete: 'cascade' }),
+  seasonId: uuid('season_id')
+    .notNull()
+    .references(() => seasons.id, { onDelete: 'cascade' }),
+  days: jsonb('days').$type<string[]>().notNull(),
+  dayStart: text('day_start').notNull(),
+  dayEnd: text('day_end').notNull(),
+  slotMinutes: integer('slot_minutes').notNull(),
+  /** {committeeId: parallel panels}; missing = 1. */
+  panels: jsonb('panels').$type<Record<string, number>>().notNull().default({}),
+  open: boolean('open').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** A slot nobody (committeeId null) or one committee can be booked in. */
+export const interviewBlocks = pgTable('interview_blocks', {
+  id: id(),
+  eventId: uuid('event_id')
+    .notNull()
+    .references(() => events.id, { onDelete: 'cascade' }),
+  committeeId: uuid('committee_id').references(() => committees.id, {
+    onDelete: 'cascade',
+  }),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+});
+
+export const interviewBookings = pgTable('interview_bookings', {
+  id: id(),
+  eventId: uuid('event_id')
+    .notNull()
+    .references(() => events.id, { onDelete: 'cascade' }),
+  registrationId: uuid('registration_id')
+    .notNull()
+    .references(() => eventRegistrations.id, { onDelete: 'cascade' }),
+  committeeId: uuid('committee_id')
+    .notNull()
+    .references(() => committees.id, { onDelete: 'cascade' }),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** A place held for 15 minutes while someone fills in the registration form. */
+export const interviewHolds = pgTable('interview_holds', {
+  id: id(),
+  eventId: uuid('event_id')
+    .notNull()
+    .references(() => events.id, { onDelete: 'cascade' }),
+  committeeId: uuid('committee_id')
+    .notNull()
+    .references(() => committees.id, { onDelete: 'cascade' }),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  token: text('token').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });

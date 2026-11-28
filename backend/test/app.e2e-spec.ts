@@ -3171,4 +3171,130 @@ describe('MSP Tech Club API (e2e)', () => {
       });
     });
   });
+  describe('interviews', () => {
+    type Leader = { userId: string; name: string; role: 'head' | 'vice' };
+    type ICommittee = { id: string; name: string; leaders: Leader[] };
+    type ISeason = { id: string; number: number; status: string };
+    const A = (path: string) => `/api/admin${path}`;
+    const iseasons = async () =>
+      (
+        await http()
+          .get(A('/committees/seasons'))
+          .set(bearer(president))
+          .expect(200)
+      ).body as ISeason[];
+    const iseason = async (n: number) =>
+      (await iseasons()).find((s) => s.number === n)!;
+    const icommittees = async (seasonId: string) =>
+      (
+        (
+          await http()
+            .get(A(`/seasons/${seasonId}/committees`))
+            .set(bearer(president))
+            .expect(200)
+        ).body as { committees: ICommittee[] }
+      ).committees;
+    /** Season 27's committees, creating two if it has none. */
+    const ensureCommittees = async () => {
+      const s27 = await iseason(27);
+      let list = await icommittees(s27.id);
+      for (const name of ['Back End', 'DevOps & Cloud']) {
+        if (!list.some((c) => c.name === name)) {
+          await http()
+            .post(A(`/seasons/${s27.id}/committees`))
+            .set(bearer(president))
+            .send({
+              name,
+              track: 'technical',
+              icon: 'cpu',
+              description: '',
+              tasks: [],
+            })
+            .expect(201);
+        }
+      }
+      list = await icommittees(s27.id);
+      return {
+        season: s27,
+        backEnd: list.find((c) => c.name === 'Back End')!,
+        devOps: list.find((c) => c.name === 'DevOps & Cloud')!,
+      };
+    };
+    let leaderToken = '';
+    let leaderId = '';
+    let presidentId = '';
+
+    describe('leaders', () => {
+      const setLeaders = (id: string, body: object, t = president) =>
+        http()
+          .put(A(`/committees/${id}/leaders`))
+          .set(bearer(t))
+          .send(body);
+
+      it('gives the President the interviews permission', async () => {
+        const m = await me(president);
+        presidentId = m.id;
+        expect(m.permissions).toContain('interviews.manage');
+      });
+
+      it("sets a committee's head and vice-heads", async () => {
+        const { backEnd } = await ensureCommittees();
+        leaderToken = await inviteAndJoin(president, 'lead-be@test.dev', []);
+        leaderId = (await me(leaderToken)).id;
+        const people = (
+          await http()
+            .get(A('/committees/people'))
+            .set(bearer(president))
+            .expect(200)
+        ).body as { id: string; name: string }[];
+        expect(people.map((p) => p.id)).toEqual(
+          expect.arrayContaining([presidentId, leaderId]),
+        );
+        const res = await setLeaders(backEnd.id, {
+          headId: presidentId,
+          viceIds: [leaderId],
+        }).expect(200);
+        expect((res.body as Leader[]).map((l) => [l.userId, l.role])).toEqual([
+          [presidentId, 'head'],
+          [leaderId, 'vice'],
+        ]);
+        const again = await ensureCommittees();
+        expect(again.backEnd.leaders.map((l) => l.role)).toEqual([
+          'head',
+          'vice',
+        ]);
+      });
+
+      it('refuses a head who is also a vice, or an unknown person', async () => {
+        const { backEnd } = await ensureCommittees();
+        await setLeaders(backEnd.id, {
+          headId: leaderId,
+          viceIds: [leaderId],
+        }).expect(400);
+        await setLeaders(backEnd.id, {
+          headId: null,
+          viceIds: ['00000000-0000-4000-8000-0000000000aa'],
+        }).expect(400);
+      });
+
+      it("keeps archived seasons' leaders read-only", async () => {
+        const s26 = await iseason(26);
+        const c = (await icommittees(s26.id))[0];
+        await setLeaders(c.id, { headId: null, viceIds: [] }).expect(400);
+      });
+
+      it('requires committees.manage', async () => {
+        const { backEnd } = await ensureCommittees();
+        await setLeaders(
+          backEnd.id,
+          { headId: null, viceIds: [] },
+          leaderToken,
+        ).expect(403);
+        await http()
+          .get(A('/committees/people'))
+          .set(bearer(leaderToken))
+          .expect(403);
+      });
+    });
+  });
 });

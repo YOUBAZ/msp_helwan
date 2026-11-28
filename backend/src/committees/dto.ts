@@ -96,3 +96,14 @@ export class CopyCommitteeDto {
   @Length(2, 80, { message: 'Committee name must be 2–80 characters.' })
   name?: string;
 }
+
+export class LeadersDto {
+  @IsOptional()
+  @IsUUID('4', { message: 'Pick active members only.' })
+  headId!: string | null;
+
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('4', { each: true, message: 'Pick active members only.' })
+  viceIds!: string[];
+}

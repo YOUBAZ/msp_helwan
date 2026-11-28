@@ -44,6 +44,11 @@ export const PERMISSIONS = [
     label: 'See registrations and check people in at the door',
   },
   {
+    key: 'interviews.manage',
+    group: 'Interviews',
+    label: 'Set up interview schedules and manage every interview booking',
+  },
+  {
     key: 'media.manage',
     group: 'Media',
     label: 'Manage the Media page (albums, photos and videos)',

@@ -4,12 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import { uniqueViolation } from '../access/roles.service';
 import { DB, type Database } from '../db/database';
 import type { Tx } from '../db/reorder';
-import { committees, seasons } from '../db/schema';
-import type { CommitteeDto, UpdateCommitteeDto } from './dto';
+import { committeeLeaders, committees, seasons, users } from '../db/schema';
+import type { CommitteeDto, LeadersDto, UpdateCommitteeDto } from './dto';
 import type { Track } from './icons';
 import { pickSeasons } from './pick-seasons';
 
@@ -23,6 +23,8 @@ export type Committee = {
   tasks: string[];
   sortOrder: number;
 };
+
+export type Leader = { userId: string; name: string; role: 'head' | 'vice' };
 
 export const toCommittee = (c: CommitteeRow): Committee => ({
   id: c.id,
@@ -125,9 +127,11 @@ export class CommitteesService {
       .where(lt(seasons.number, season.number))
       .orderBy(desc(seasons.number))
       .limit(1);
+    const list = await this.ofSeason(season.id);
+    const leaders = await this.leadersOf(list.map((c) => c.id));
     return {
       season: seasonInfo(season),
-      committees: await this.ofSeason(season.id),
+      committees: list.map((c) => ({ ...c, leaders: leaders.get(c.id) ?? [] })),
       previous: previous ? seasonInfo(previous) : null,
       previousCommittees: previous ? await this.ofSeason(previous.id) : [],
     };
@@ -274,6 +278,81 @@ export class CommitteesService {
       .where(eq(committees.id, id));
     if (!c) throw new NotFoundException('Committee not found.');
     return c;
+  }
+
+  // ---------- Leaders (Head and Vice-heads) ----------
+
+  /** Leaders per committee: head first, then vice-heads by name. */
+  async leadersOf(committeeIds: string[]): Promise<Map<string, Leader[]>> {
+    const out = new Map<string, Leader[]>();
+    if (committeeIds.length === 0) return out;
+    const rows = await this.db
+      .select({
+        committeeId: committeeLeaders.committeeId,
+        userId: committeeLeaders.userId,
+        role: committeeLeaders.role,
+        name: users.name,
+      })
+      .from(committeeLeaders)
+      .innerJoin(users, eq(users.id, committeeLeaders.userId))
+      .where(inArray(committeeLeaders.committeeId, committeeIds));
+    rows.sort(
+      (a, b) =>
+        (a.role === 'head' ? 0 : 1) - (b.role === 'head' ? 0 : 1) ||
+        a.name.localeCompare(b.name),
+    );
+    for (const r of rows) {
+      const list = out.get(r.committeeId) ?? [];
+      list.push({ userId: r.userId, name: r.name, role: r.role });
+      out.set(r.committeeId, list);
+    }
+    return out;
+  }
+
+  /** Active accounts, for picking leaders. */
+  async people() {
+    return this.db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(eq(users.status, 'active'))
+      .orderBy(asc(users.name));
+  }
+
+  /** Replace a committee's leaders. */
+  async setLeaders(id: string, dto: LeadersDto): Promise<Leader[]> {
+    const c = await this.row(id);
+    await this.editableSeason(c.seasonId);
+    const vices = [...new Set(dto.viceIds)];
+    if (dto.headId && vices.includes(dto.headId)) {
+      throw new BadRequestException("The Head can't also be a Vice-head.");
+    }
+    const ids = [...vices, ...(dto.headId ? [dto.headId] : [])];
+    if (ids.length) {
+      const found = await this.db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(inArray(users.id, ids), eq(users.status, 'active')));
+      if (found.length !== ids.length) {
+        throw new BadRequestException('Pick active members only.');
+      }
+    }
+    await this.db.transaction(async (tx) => {
+      await tx
+        .delete(committeeLeaders)
+        .where(eq(committeeLeaders.committeeId, id));
+      const rows = [
+        ...(dto.headId
+          ? [{ committeeId: id, userId: dto.headId, role: 'head' as const }]
+          : []),
+        ...vices.map((userId) => ({
+          committeeId: id,
+          userId,
+          role: 'vice' as const,
+        })),
+      ];
+      if (rows.length) await tx.insert(committeeLeaders).values(rows);
+    });
+    return (await this.leadersOf([id])).get(id) ?? [];
   }
 
   private async season(id: string) {

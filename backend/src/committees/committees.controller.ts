@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { Auth } from '../access/auth.guard';
@@ -16,6 +17,7 @@ import { CommitteesService } from './committees.service';
 import {
   CommitteeDto,
   CopyCommitteeDto,
+  LeadersDto,
   MoveDto,
   UpdateCommitteeDto,
 } from './dto';
@@ -40,6 +42,16 @@ export class AdminCommitteesController {
   @Get('committees/seasons')
   seasons() {
     return this.committees.adminSeasons();
+  }
+
+  @Get('committees/people')
+  people() {
+    return this.committees.people();
+  }
+
+  @Put('committees/:id/leaders')
+  leaders(@Param('id', ParseUUIDPipe) id: string, @Body() dto: LeadersDto) {
+    return this.committees.setLeaders(id, dto);
   }
 
   @Get('seasons/:id/committees')
