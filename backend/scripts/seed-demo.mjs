@@ -420,7 +420,7 @@ async function seedAll(c) {
   const cancelled = await ev({ title: 'Demo · Robotics Talk', category: 'Talk', description: 'Cancelled: the speaker is ill.', venue: 'Room 12', starts_at: cairo(dayIn(10), '13:00'), published: true, registration_open: false, cancelled_at: new Date(now.getTime() - DAY), created_at: new Date(now.getTime() - 8 * DAY) });
   for (let i = 0; i < 4; i++) await register(cancelled, guest(40 + i), 'confirmed', { noticed: new Date(now.getTime() - DAY) });
 
-  // 6. Member recruitment (current season): 3 interview days, parallel panels, blocks, bookings.
+  // 6. Member recruitment (current season): 3 interview days, parallel panels, blocks, one interview per candidate.
   const recruitForm = [...DEFAULT_FORM, { id: 'why', type: 'paragraph', title: 'Why do you want to join MSP?', required: true }, { id: 'cv', type: 'link', title: 'CV link', required: false }];
   const days = [dayIn(6), dayIn(7), dayIn(8)];
   const rec = await ev({ title: 'Demo · Member Recruitment 2027', category: 'Recruitment', description: 'Apply to one or more committees and book your interviews.', venue: 'Building A, 2nd floor', starts_at: cairo(days[0], '09:30'), ends_at: cairo(days[2], '16:00'), registration_deadline: cairo(dayIn(4), '23:59'), published: true, form: recruitForm, cover: true, created_at: new Date(now.getTime() - 5 * DAY) });
@@ -465,7 +465,7 @@ async function seedAll(c) {
     const r = await register(rec, who, status, { answers: { why: whyText[i % whyText.length], ...(i % 3 === 0 ? { cv: `https://drive.google.com/file/d/cv${i}/view` } : {}) }, at: new Date(now.getTime() - (5 - i / 6) * DAY), nudged: i === 23 ? new Date(now.getTime() - DAY) : null });
     if (status !== 'confirmed' || i >= 22) continue; // 22, 23 never booked (23 was nudged), 24 cancelled
     const want = [be, fe, media, ...currentCommittees.filter((x) => ![be.id, fe.id, media.id].includes(x.id))];
-    const n = 1 + (i % 3); // 1–3 committees each
+    const n = 1; // one committee per candidate
     const avoid = new Set();
     for (let k = 0; k < n; k++) {
       const cm = want[(i + k * 3) % want.length];

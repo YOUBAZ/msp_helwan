@@ -17,7 +17,7 @@ type Props = {
 
 const TRACK = { technical: 0, non_technical: 1 } as const;
 
-/** Tick committees, then pick one free time for each. Times already used by another pick are disabled. */
+/** Pick one committee, then one free time. */
 export default function InterviewPicker({ committees, free, value, onToggle, onPick, locked, disabled }: Props) {
   const sorted = [...committees].sort((a, b) => TRACK[a.track] - TRACK[b.track]);
   const picked = new Map(Object.entries(value).filter(([, v]) => v) as [string, string][]);
@@ -25,7 +25,7 @@ export default function InterviewPicker({ committees, free, value, onToggle, onP
     <div className="space-y-4">
       <fieldset className="flex flex-wrap gap-2">
         <legend className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">
-          Committees you&apos;re applying to
+          The committee you&apos;re applying to (one only)
         </legend>
         {sorted.map((c) => {
           const on = c.id in value;
@@ -38,11 +38,12 @@ export default function InterviewPicker({ committees, free, value, onToggle, onP
               } ${isLocked || disabled ? "opacity-70 cursor-not-allowed" : ""}`}
             >
               <input
-                type="checkbox"
+                type="radio"
+                name="interview-committee"
                 className="sr-only"
                 checked={on}
                 disabled={isLocked || disabled}
-                onChange={(e) => onToggle(c.id, e.target.checked)}
+                onChange={() => onToggle(c.id, true)}
               />
               {c.name}
             </label>

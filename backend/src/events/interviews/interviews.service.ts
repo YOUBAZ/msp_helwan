@@ -52,6 +52,8 @@ const NO_SEAT = 'You can book once you have a seat.';
 const LOCKED =
   'Your interview is less than 24 hours away. Please contact the club to change it.';
 const CLASH = 'You have another interview at that time.';
+export const ONE_COMMITTEE =
+  'You can apply to one committee only. Cancel your current interview first to switch.';
 const TAKEN = 'That time was just taken — pick another.';
 const NOT_BOOKABLE = "That time can't be booked. Pick one of the free times.";
 
@@ -579,7 +581,7 @@ export class InterviewsService {
     const lost: LostPick[] = [];
     const times = new Set<number>();
     const seen = new Set<string>();
-    for (const p of picks) {
+    for (const p of picks.slice(0, 1)) {
       const at = new Date(p.startsAt);
       const startsAt = at.toISOString();
       const ok =
@@ -703,6 +705,9 @@ export class InterviewsService {
       const c = plan.list.find((x) => x.id === committeeId);
       if (!c) throw new BadRequestException(NOT_BOOKABLE);
       committee = c.name;
+      if (mine.some((b) => b.committeeId !== committeeId)) {
+        throw new ConflictException(ONE_COMMITTEE);
+      }
       if (existing && existing.startsAt.getTime() === at.getTime()) return e;
       if (!(await this.bookableTime(tx, row, committeeId, at, now))) {
         throw new BadRequestException(NOT_BOOKABLE);
@@ -990,9 +995,9 @@ export class InterviewsService {
       const existing = bookingId
         ? mine.find((b) => b.id === bookingId)
         : mine.find((b) => b.committeeId === committeeId);
-      if (!bookingId && existing) {
+      if (!bookingId && mine.length > 0) {
         throw new ConflictException(
-          'This candidate already has an interview with that committee.',
+          'This candidate already has an interview (one committee per candidate). Move or cancel it instead.',
         );
       }
       if (existing && existing.startsAt.getTime() === at.getTime()) return e;

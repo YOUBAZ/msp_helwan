@@ -213,6 +213,11 @@ export class RegistrationsService {
     // Read before the transaction (one PGlite connection: see InterviewsService).
     const plan = await this.interviews.plan(await this.events.row(eventId));
     const picks = input.interviews ?? [];
+    if (plan && picks.length > 1) {
+      throw new BadRequestException(
+        'You can apply to one committee only. Pick one committee and a time.',
+      );
+    }
     try {
       await this.db.transaction(async (tx) => {
         event = await this.lockEvent(tx, eventId);

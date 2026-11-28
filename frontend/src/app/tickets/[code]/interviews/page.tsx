@@ -59,7 +59,21 @@ function BookingPage() {
   const locked = new Set(v.bookings.filter((b) => b.locked).map((b) => b.committeeId));
 
   const toggle = (committeeId: string, on: boolean) => {
-    if (on) return setPending((p) => [...p, committeeId]);
+    if (on) {
+      // One committee only: switching cancels the current interview.
+      const current = v.bookings.find((b) => b.committeeId !== committeeId);
+      if (current) {
+        if (current.locked) return setError("Your interview is less than 24 hours away. Please contact the club to change it.");
+        const next = v.committees.find((c) => c.id === committeeId)?.name ?? "another committee";
+        if (!confirm(`Switch from ${current.committee} to ${next}? Your ${current.committee} interview will be cancelled.`)) return;
+        setPending([committeeId]);
+        return void act(
+          () => api(`${base}/${current.committeeId}`, { method: "DELETE" }),
+          `${current.committee} interview cancelled. Now pick a ${next} time.`,
+        );
+      }
+      return setPending([committeeId]);
+    }
     setPending((p) => p.filter((x) => x !== committeeId));
     const b = v.bookings.find((x) => x.committeeId === committeeId);
     if (b && confirm(`Cancel your ${b.committee} interview?`)) {

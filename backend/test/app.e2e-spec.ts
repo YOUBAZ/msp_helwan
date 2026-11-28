@@ -3640,10 +3640,7 @@ describe('MSP Tech Club API (e2e)', () => {
         const res = await candidate(
           eventId,
           'cand1@test.dev',
-          [
-            { committeeId: backEndId, startsAt: slot(0) },
-            { committeeId: devOpsId, startsAt: slot(1) },
-          ],
+          [{ committeeId: backEndId, startsAt: slot(0) }],
           tokenA,
         ).expect(201);
         const body = res.body as RegResult;
@@ -3652,14 +3649,10 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(body.interviews!.lost).toEqual([]);
         expect(
           body.interviews!.booked.map((b) => [b.committeeId, b.startsAt]),
-        ).toEqual([
-          [backEndId, slot(0)],
-          [devOpsId, slot(1)],
-        ]);
+        ).toEqual([[backEndId, slot(0)]]);
         const mails = mailsTo('cand1@test.dev');
         expect(mails).toHaveLength(1);
         expect(mails[0].html).toContain('Back End');
-        expect(mails[0].html).toMatch(/DevOps &(amp|#38);/);
         expect(mails[0].html).toContain(`/tickets/${cand1Code}/interviews`);
       });
 
@@ -3677,19 +3670,19 @@ describe('MSP Tech Club API (e2e)', () => {
         const res = await candidate(
           eventId,
           'cand2@test.dev',
-          [
-            { committeeId: devOpsId, startsAt: slot(2) },
-            { committeeId: backEndId, startsAt: slot(3) },
-          ],
+          [{ committeeId: devOpsId, startsAt: slot(2) }],
           tokenC,
         ).expect(201);
         const body = res.body as RegResult;
         expect(body.interviews!.lost).toEqual([
           { committeeId: devOpsId, startsAt: slot(2), reason: 'taken' },
         ]);
-        expect(body.interviews!.booked.map((b) => b.committeeId)).toEqual([
-          backEndId,
-        ]);
+        expect(body.interviews!.booked).toEqual([]);
+        // Registered anyway; they pick another time from their ticket.
+        await http()
+          .put(`/api/tickets/${body.ticketCode}/interviews/${backEndId}`)
+          .send({ startsAt: slot(3) })
+          .expect(200);
         // The browser holding the place still gets it.
         const held = await candidate(
           eventId,
@@ -3700,18 +3693,17 @@ describe('MSP Tech Club API (e2e)', () => {
         expect((held.body as RegResult).interviews!.booked).toHaveLength(1);
       });
 
-      it('refuses two interviews at the same time', async () => {
+      it('allows one committee only', async () => {
         const res = await candidate(eventId, 'cand4@test.dev', [
           { committeeId: backEndId, startsAt: slot(0, 11) },
-          { committeeId: devOpsId, startsAt: slot(0, 11) },
+          { committeeId: devOpsId, startsAt: slot(1, 11) },
+        ]);
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toMatch(/one committee/);
+        const ok = await candidate(eventId, 'cand4@test.dev', [
+          { committeeId: backEndId, startsAt: slot(0, 11) },
         ]).expect(201);
-        const body = res.body as RegResult;
-        expect(body.interviews!.booked.map((b) => b.committeeId)).toEqual([
-          backEndId,
-        ]);
-        expect(body.interviews!.lost).toEqual([
-          { committeeId: devOpsId, startsAt: slot(0, 11), reason: 'invalid' },
-        ]);
+        expect((ok.body as RegResult).interviews!.booked).toHaveLength(1);
       });
 
       it('books nothing for someone going on the waiting list', async () => {
@@ -3784,14 +3776,11 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(v.open).toBe(true);
         expect(
           v.bookings.map((b) => [b.committeeId, b.startsAt, b.locked]),
-        ).toEqual([
-          [backEndId, slot(0), false],
-          [devOpsId, slot(1), false],
-        ]);
+        ).toEqual([[backEndId, slot(0), false]]);
         expect(v.free[backEndId].length).toBeGreaterThan(0);
       });
 
-      it('reschedules, refuses clashes, cancels and books again', async () => {
+      it('reschedules, keeps one committee, cancels and books again', async () => {
         const before = mailsTo('cand1@test.dev').length;
         const moved = await http()
           .put(T(cand1Code, `/${backEndId}`))
@@ -3799,25 +3788,24 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(moved.status).toBe(200);
         expect(mailsTo('cand1@test.dev')).toHaveLength(before + 1);
         expect(mailsTo('cand1@test.dev').at(-1)!.subject).toMatch(/moved/i);
-        const clash = await http()
+        const second = await http()
           .put(T(cand1Code, `/${devOpsId}`))
-          .send({ startsAt: slot(1, 11) });
-        expect(clash.status).toBe(409);
-        expect(JSON.stringify(clash.body)).toMatch(/another interview/);
+          .send({ startsAt: slot(2, 11) });
+        expect(second.status).toBe(409);
+        expect(JSON.stringify(second.body)).toMatch(/one committee/);
         await http()
-          .delete(T(cand1Code, `/${devOpsId}`))
+          .delete(T(cand1Code, `/${backEndId}`))
           .expect(204);
         expect(mailsTo('cand1@test.dev').at(-1)!.subject).toMatch(/cancelled/i);
         await http()
-          .put(T(cand1Code, `/${devOpsId}`))
-          .send({ startsAt: slot(2, 11) })
+          .put(T(cand1Code, `/${backEndId}`))
+          .send({ startsAt: slot(1, 11) })
           .expect(200);
         expect(mailsTo('cand1@test.dev').at(-1)!.subject).toMatch(/booked/i);
         expect(mailsTo('cand1@test.dev')).toHaveLength(before + 3);
         const v = await mine(cand1Code);
         expect(v.bookings.map((b) => [b.committeeId, b.startsAt])).toEqual([
           [backEndId, slot(1, 11)],
-          [devOpsId, slot(2, 11)],
         ]);
       });
 
@@ -3907,9 +3895,7 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(v.bookings.every((b) => b.committeeId === backEndId)).toBe(true);
         const c1 = v.bookings.find((b) => b.email === 'cand1@test.dev')!;
         expect(c1.answers).toMatchObject({ faculty: 'CS' });
-        expect(c1.otherInterviews).toEqual([
-          { committee: 'DevOps & Cloud', startsAt: slot(2, 11) },
-        ]);
+        expect(c1.otherInterviews).toEqual([]);
         expect(v.notBooked).toBeUndefined();
         const mine = (
           await http().get(AI('/mine')).set(bearer(leaderToken)).expect(200)
@@ -3964,12 +3950,17 @@ describe('MSP Tech Club API (e2e)', () => {
           .send({ startsAt: slot(5) });
         expect(moved.status).toBe(200);
         expect(mailsTo('cand3@test.dev').at(-1)!.subject).toMatch(/moved/i);
-        // DevOps has one panel and cand1 is at slot(2, 11).
-        const full = await http()
-          .put(AI(`/${cand3.id}`))
+        await http()
+          .post(EV(`/${eventId}/interviews`))
           .set(bearer(president))
-          .send({ startsAt: slot(2, 11) });
-        expect(full.status).toBe(409);
+          .send({
+            registrationId: nobookReg,
+            committeeId: devOpsId,
+            startsAt: slot(2, 11),
+          })
+          .expect(201);
+        expect(mailsTo('nobook@test.dev').at(-1)!.subject).toMatch(/booked/i);
+        // A second committee for the same candidate is refused.
         await http()
           .post(EV(`/${eventId}/interviews`))
           .set(bearer(president))
@@ -3978,8 +3969,13 @@ describe('MSP Tech Club API (e2e)', () => {
             committeeId: backEndId,
             startsAt: slot(4),
           })
-          .expect(201);
-        expect(mailsTo('nobook@test.dev').at(-1)!.subject).toMatch(/booked/i);
+          .expect(409);
+        // DevOps has one panel and nobook is at slot(2, 11).
+        const full = await http()
+          .put(AI(`/${cand3.id}`))
+          .set(bearer(president))
+          .send({ startsAt: slot(2, 11) });
+        expect(full.status).toBe(409);
         await http()
           .delete(AI(`/${cand3.id}`))
           .set(bearer(president))
@@ -4008,7 +4004,7 @@ describe('MSP Tech Club API (e2e)', () => {
         await http()
           .put(AI(`/${cand4.id}`))
           .set(bearer(president))
-          .send({ startsAt: slot(4) })
+          .send({ startsAt: slot(3) })
           .expect(200);
         await saveSchedule(eventId, { ...baseSchedule(), panels: {} }).expect(
           200,
@@ -4055,7 +4051,7 @@ describe('MSP Tech Club API (e2e)', () => {
           .set(bearer(president))
           .expect(204);
         expect(await bookingsOfReg(r.id)).toEqual([]);
-        expect(mailsTo('nobook@test.dev').at(-1)!.html).toContain('Back End');
+        expect(mailsTo('nobook@test.dev').at(-1)!.html).toMatch(/DevOps/);
       });
 
       it('deletes interviews when the event is cancelled', async () => {
@@ -4086,13 +4082,10 @@ describe('MSP Tech Club API (e2e)', () => {
           ).body as Scan;
         const first = await scan();
         expect(first.result).toBe('checked_in');
-        expect(first.interviews!.map((i) => i.committee)).toEqual([
-          'Back End',
-          'DevOps & Cloud',
-        ]);
+        expect(first.interviews!.map((i) => i.committee)).toEqual(['Back End']);
         const again = await scan();
         expect(again.result).toBe('already');
-        expect(again.interviews).toHaveLength(2);
+        expect(again.interviews).toHaveLength(1);
         const list = (
           await http()
             .get(`/api/admin/events/${eventId}/registrations`)
@@ -4104,7 +4097,7 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(
           list.registrations.find((x) => x.email === 'cand1@test.dev')!
             .interviews,
-        ).toHaveLength(2);
+        ).toHaveLength(1);
       });
 
       it('nudges candidates who have not booked, once', async () => {

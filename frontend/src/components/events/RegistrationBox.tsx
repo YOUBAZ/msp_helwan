@@ -99,17 +99,12 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
 
   const toggle = (committeeId: string, on: boolean) => {
     setIvError("");
-    setPicks((p) => {
-      const next = { ...p };
-      if (on) next[committeeId] = null;
-      else delete next[committeeId];
-      return next;
-    });
-    if (!on) {
-      setHeld((h) => h.filter((x) => x.committeeId !== committeeId));
-      void api(`/events/${initial.id}/interview-holds/${committeeId}?token=${holdToken()}`, { method: "DELETE" }).catch(
-        () => {},
-      );
+    // One committee only: choosing another releases the old one's held time.
+    const others = Object.keys(picks).filter((id) => id !== committeeId);
+    setPicks(on ? { [committeeId]: picks[committeeId] ?? null } : {});
+    setHeld((h) => h.filter((x) => on && x.committeeId === committeeId));
+    for (const id of on ? others : [committeeId, ...others]) {
+      void api(`/events/${initial.id}/interview-holds/${id}?token=${holdToken()}`, { method: "DELETE" }).catch(() => {});
     }
   };
 
@@ -148,8 +143,7 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
     setNotice("");
     const chosen = Object.entries(picks).filter(([, t]) => t) as [string, string][];
     if (booking) {
-      if (chosen.length === 0) return setError("Pick at least one committee and a time.");
-      if (chosen.length < Object.keys(picks).length) return setError("Pick a time for every committee you ticked.");
+      if (chosen.length === 0) return setError("Pick a committee and an interview time.");
     }
     setBusy(true);
     try {
@@ -244,8 +238,8 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
           ) : (
             <>
               <p className="text-sm text-slate-500">
-                Apply to one or more committees and pick a time for each. Your picks are held for you while you finish
-                the form.
+                Pick the committee you&apos;re applying to and an interview time. Your time is held for you while you
+                finish the form.
               </p>
               <InterviewPicker
                 committees={slots.committees}
