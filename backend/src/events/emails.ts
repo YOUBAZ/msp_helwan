@@ -30,10 +30,8 @@ const cancelledText = (list?: Cancelled[]) =>
 
 /** Ticket with the QR code attached (confirmed, or promoted from the waiting list). */
 type Interview = { committee: string; startsAt: string };
-const interviewLines = (list: Interview[]) =>
-  list.map(
-    (i) => `${i.committee}: ${formatCairo(new Date(i.startsAt))} (Cairo time)`,
-  );
+const interviewLine = (i: Interview) =>
+  `${i.committee}, ${formatCairo(new Date(i.startsAt))} (Cairo time)`;
 
 export function ticketEmail(
   p: Person,
@@ -46,22 +44,28 @@ export function ticketEmail(
   const intro = promoted
     ? `Good news, ${first(p.name)}! A seat opened up and it's yours.`
     : `You're registered, ${first(p.name)}! See you there.`;
-  const lines = extra.interviews?.length
-    ? interviewLines(extra.interviews)
-    : [];
-  const interviewHtml = extra.bookingLink
-    ? lines.length
-      ? [
-          '<b>Your interviews:</b><br>' + lines.map(esc).join('<br>'),
-          `<a href="${esc(extra.bookingLink)}">Change your interviews</a>`,
-        ]
-      : [`<a href="${esc(extra.bookingLink)}">Book your interviews</a>`]
-    : [];
-  const interviewText = extra.bookingLink
-    ? lines.length
-      ? `\n\nYour interviews:\n${lines.join('\n')}\nChange your interviews: ${extra.bookingLink}`
-      : `\n\nBook your interviews: ${extra.bookingLink}`
-    : '';
+  // Recruitment: the time that matters is the interview, not the event start.
+  const recruitment = !!extra.bookingLink;
+  const interview = extra.interviews?.[0];
+  const book = extra.bookingLink ?? '';
+  const whenHtml = !recruitment
+    ? details(e)
+    : [
+        interview
+          ? `<b>Your interview:</b> ${esc(interviewLine(interview))}`
+          : `<b>Your interview:</b> not booked yet. <a href="${esc(book)}">Book your interview</a>`,
+        `<b>Where:</b> ${esc(e.venue)}`,
+        ...(interview
+          ? [
+              `Please arrive 10 minutes early. <a href="${esc(book)}">Change or cancel your interview</a>`,
+            ]
+          : []),
+      ];
+  const whenText = !recruitment
+    ? `When: ${when(e)}\nWhere: ${e.venue}`
+    : interview
+      ? `Your interview: ${interviewLine(interview)}\nWhere: ${e.venue}\nChange or cancel your interview: ${book}`
+      : `Your interview: not booked yet. Book it here: ${book}\nWhere: ${e.venue}`;
   return {
     to: p.email,
     subject: `Your ticket: ${e.title}`,
@@ -69,8 +73,7 @@ export function ticketEmail(
       heading: e.title,
       paragraphs: [
         intro,
-        ...details(e),
-        ...interviewHtml,
+        ...whenHtml,
         'Show this QR code at the door:',
         '<img src="cid:ticket-qr" alt="Ticket QR code" width="220" height="220" style="display:block;border:8px solid #fff;border-radius:12px">',
       ],
@@ -78,7 +81,7 @@ export function ticketEmail(
       footnote:
         "Can't make it? Open your ticket and cancel, so someone on the waiting list gets your seat.",
     }),
-    text: `${intro.replace(/<[^>]+>/g, '')}\n\n${e.title}\nWhen: ${when(e)}\nWhere: ${e.venue}${interviewText}\n\nYour ticket (show it at the door, or cancel): ${link}`,
+    text: `${intro.replace(/<[^>]+>/g, '')}\n\n${e.title}\n${whenText}\n\nYour ticket (show it at the door, or cancel): ${link}`,
     attachments: [{ filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' }],
   };
 }

@@ -8,7 +8,7 @@ import { AppModule } from '../src/app.module';
 import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
-import { cairoDate } from '../src/events/timeline';
+import { cairoDate, formatCairo } from '../src/events/timeline';
 import { cairoLocalToUtc } from '../src/events/interviews/slots';
 import { InterviewsService } from '../src/events/interviews/interviews.service';
 import { RegistrationsService } from '../src/events/registrations.service';
@@ -3308,6 +3308,8 @@ describe('MSP Tech Club API (e2e)', () => {
       });
     });
 
+    /** How emails write a time, e.g. "Tuesday 8 December 2026 at 10:00 am". */
+    const cairoTime = (iso: string) => formatCairo(new Date(iso));
     /** The Cairo calendar day `n` days from now, as YYYY-MM-DD. */
     const dayIn = (n: number) =>
       cairoDate(new Date(Date.now() + n * 24 * 3600 * 1000));
@@ -3653,6 +3655,16 @@ describe('MSP Tech Club API (e2e)', () => {
         const mails = mailsTo('cand1@test.dev');
         expect(mails).toHaveLength(1);
         expect(mails[0].html).toContain('Back End');
+        // The email gives the interview time, not the event's start time.
+        const interviewAt = cairoTime(slot(0));
+        const eventStart = cairoTime(
+          cairoLocalToUtc(dayIn(10), '09:00').toISOString(),
+        );
+        expect(mails[0].html).toMatch(/Your interview:/);
+        expect(mails[0].html).toContain(interviewAt);
+        expect(mails[0].html).not.toContain(eventStart);
+        expect(mails[0].text).toContain(interviewAt);
+        expect(mails[0].text).not.toContain(eventStart);
         expect(mails[0].html).toContain(`/tickets/${cand1Code}/interviews`);
       });
 
