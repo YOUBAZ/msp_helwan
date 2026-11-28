@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, CircleCheck, CopyPlus, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleCheck, CopyPlus, Pencil, Plus, Trash2, UserCog } from "lucide-react";
 import CommitteeDialog from "@/components/dashboard/CommitteeDialog";
+import LeadersDialog, { type Leader } from "@/components/dashboard/LeadersDialog";
 import { Badge, Button, Card, Empty, ErrorText, inputCls, labelCls, Modal, PageTitle } from "@/components/dashboard/ui";
 import { useAuth } from "@/lib/auth";
 import { committeeIcon, TRACK_LABEL } from "@/lib/committees";
 import type { Committee, CommitteeTrack } from "@/lib/types";
 
 type Season = { id: string; number: number; name: string; status: "draft" | "current" | "archived" };
+type WithLeaders = Committee & { leaders: Leader[] };
 type SeasonData = {
   season: Season;
-  committees: Committee[];
+  committees: WithLeaders[];
   previous: Season | null;
   previousCommittees: Committee[];
 };
@@ -33,7 +35,9 @@ export default function CommitteesAdminPage() {
   const [seasons, setSeasons] = useState<Season[] | null>(null);
   const [seasonId, setSeasonId] = useState("");
   const [data, setData] = useState<SeasonData | null>(null);
-  const [dialog, setDialog] = useState<{ kind: "edit"; committee?: Committee } | { kind: "copy" } | null>(null);
+  const [dialog, setDialog] = useState<
+    { kind: "edit"; committee?: Committee } | { kind: "copy" } | { kind: "leaders"; committee: WithLeaders } | null
+  >(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -185,6 +189,11 @@ export default function CommitteesAdminPage() {
                       <div className="min-w-0 flex-1">
                         <h4 className="font-black text-blue-900">{c.name}</h4>
                         {c.description && <p className="text-sm text-slate-600 mt-1">{c.description}</p>}
+                        {c.leaders.length > 0 && (
+                          <p className="text-xs font-bold text-blue-900 mt-1">
+                            {c.leaders.map((l) => `${l.role === "head" ? "Head" : "Vice"}: ${l.name}`).join(" · ")}
+                          </p>
+                        )}
                         {c.tasks.length > 0 && (
                           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                             {c.tasks.map((task, k) => (
@@ -219,6 +228,9 @@ export default function CommitteesAdminPage() {
                           >
                             <ArrowDown size={16} />
                           </IconBtn>
+                          <IconBtn label="Leaders" onClick={() => setDialog({ kind: "leaders", committee: c })}>
+                            <UserCog size={16} />
+                          </IconBtn>
                           <IconBtn label="Edit" onClick={() => setDialog({ kind: "edit", committee: c })}>
                             <Pencil size={16} />
                           </IconBtn>
@@ -243,6 +255,16 @@ export default function CommitteesAdminPage() {
           );
         })}
 
+      {dialog?.kind === "leaders" && (
+        <LeadersDialog
+          committee={dialog.committee}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            void load();
+          }}
+        />
+      )}
       {dialog?.kind === "edit" && season && (
         <CommitteeDialog
           seasonId={season.id}

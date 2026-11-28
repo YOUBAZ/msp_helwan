@@ -8,6 +8,7 @@ import QrScanner from "@/components/dashboard/QrScanner";
 import { Empty, inputCls } from "@/components/dashboard/ui";
 import { useAuth } from "@/lib/auth";
 import { formatCairo } from "@/lib/events";
+import { interviewsLine } from "@/lib/interviews";
 import type { AdminEvent } from "@/lib/types";
 
 type Result = {
@@ -15,6 +16,8 @@ type Result = {
   registration?: { id: string; name: string; status: string; checkedInAt: string | null };
   checkedIn: number;
   confirmed: number;
+  /** Recruitment events: where to send the candidate. */
+  interviews?: { committee: string; startsAt: string }[];
 };
 type Person = { id: string; name: string; email: string; status: string; checkedInAt: string | null };
 
@@ -62,7 +65,7 @@ export default function CheckInPage() {
     }
     if (clearTimer.current) clearTimeout(clearTimer.current);
     // Ready for the next person after a moment.
-    clearTimer.current = setTimeout(() => setLast(null), r.result === "checked_in" ? 2500 : 6000);
+    clearTimer.current = setTimeout(() => setLast(null), r.result === "checked_in" && !r.interviews?.length ? 2500 : 8000);
   };
 
   const run = async (fn: () => Promise<Result>) => {
@@ -124,6 +127,11 @@ export default function CheckInPage() {
           {last.registration && <p className="text-3xl font-black mt-2 break-words">{last.registration.name}</p>}
           {last.result === "already" && last.registration?.checkedInAt && (
             <p className="text-sm font-bold mt-1">at {formatCairo(last.registration.checkedInAt, "time")}</p>
+          )}
+          {last.interviews && last.interviews.length > 0 && (
+            <p className="text-lg font-black mt-3 bg-white/15 rounded-xl px-4 py-2">
+              Interviews: {interviewsLine(last.interviews)}
+            </p>
           )}
         </div>
       )}

@@ -3940,6 +3940,15 @@ describe('MSP Tech Club API (e2e)', () => {
           expect.arrayContaining([backEndId, devOpsId]),
         );
         expect(v.bookings.some((b) => b.committeeId === devOpsId)).toBe(true);
+        // Organisers also see Recruitment events that have no schedule yet.
+        const fresh = await recruitmentEvent(25, 25);
+        const m = (
+          await http().get(AI('/mine')).set(bearer(president)).expect(200)
+        ).body as { events: { id: string }[]; manage: boolean };
+        expect(m.manage).toBe(true);
+        expect(m.events.map((e) => e.id)).toEqual(
+          expect.arrayContaining([eventId, fresh]),
+        );
         const nb = v.notBooked!.find((n) => n.email === 'nobook@test.dev')!;
         expect(nb).toBeDefined();
         nobookReg = nb.registrationId;

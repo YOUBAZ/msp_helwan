@@ -816,7 +816,9 @@ export class InterviewsService {
       committees: { id: string; name: string }[];
     }[] = [];
     for (const { s, e } of rows) {
-      if (!e.published || !isRecruitment(e)) continue;
+      if (!isRecruitment(e) || e.cancelledAt) continue;
+      // Leaders only see published recruitments; organisers see drafts too.
+      if (!e.published && !manage) continue;
       const list = await this.visibleCommittees(
         user,
         await this.committeesOf(s.seasonId),
@@ -828,6 +830,24 @@ export class InterviewsService {
         startsAt: e.startsAt.toISOString(),
         committees: list.map((c) => ({ id: c.id, name: c.name })),
       });
+    }
+    if (manage) {
+      // Organisers also need Recruitment events that have no schedule yet.
+      const have = new Set(rows.map((r) => r.e.id));
+      const all = await this.db
+        .select()
+        .from(events)
+        .orderBy(desc(events.startsAt));
+      for (const e of all) {
+        if (have.has(e.id) || e.cancelledAt || !isRecruitment(e)) continue;
+        out.push({
+          id: e.id,
+          title: e.title,
+          startsAt: e.startsAt.toISOString(),
+          committees: [],
+        });
+      }
+      out.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
     }
     return { events: out, manage };
   }

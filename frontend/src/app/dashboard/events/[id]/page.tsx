@@ -34,6 +34,7 @@ import {
   PageTitle,
 } from "@/components/dashboard/ui";
 import { API_URL } from "@/lib/api";
+import { interviewsLine } from "@/lib/interviews";
 import { useAuth } from "@/lib/auth";
 import { coverSrc, formatCairo, fromCairoInput, toCairoInput } from "@/lib/events";
 import { photoVersions } from "@/lib/image";
@@ -55,6 +56,8 @@ type Reg = {
   checkedInAt: string | null;
   /** Already has an MSP account, so there's nobody to invite. */
   hasAccount: boolean;
+  /** Recruitment events: the candidate's interviews. */
+  interviews?: { committee: string; startsAt: string }[];
 };
 
 export default function EventEditorPage() {
@@ -578,6 +581,9 @@ function Registrations({ id }: { id: string }) {
                 <p className="text-xs text-slate-500 mt-1 break-all">
                   {r.email}
                 </p>
+                {r.interviews && r.interviews.length > 0 && (
+                  <p className="text-xs font-bold text-blue-900 mt-1">Interviews: {interviewsLine(r.interviews)}</p>
+                )}
               </div>
               <div className="flex flex-wrap gap-2 shrink-0">
                 {r.answers && (
