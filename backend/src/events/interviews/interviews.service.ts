@@ -147,7 +147,8 @@ export class InterviewsService {
 
   // ---------- Schedule (interviews.manage) ----------
 
-  async scheduleView(eventId: string) {
+  /** `pickSeasonId`: list that season's committees (the form is switching season). */
+  async scheduleView(eventId: string, pickSeasonId?: string) {
     await this.event(eventId);
     const row = await this.scheduleRow(eventId);
     const all = await this.db
@@ -158,7 +159,13 @@ export class InterviewsService {
       all.find((s) => s.status === 'current') ??
       all.find((s) => s.status !== 'draft') ??
       all[0];
-    const seasonId = row?.seasonId ?? fallback?.id ?? null;
+    const seasonId =
+      (pickSeasonId && all.some((s) => s.id === pickSeasonId)
+        ? pickSeasonId
+        : null) ??
+      row?.seasonId ??
+      fallback?.id ??
+      null;
     const blocks = await this.db
       .select()
       .from(interviewBlocks)
@@ -215,6 +222,8 @@ export class InterviewsService {
     );
     const panels: Record<string, number> = {};
     for (const [id, n] of Object.entries(dto.panels)) {
+      // 1 is the default: ignore it (e.g. left over from another season).
+      if (n === 1) continue;
       if (!own.has(id)) {
         throw new BadRequestException("A committee isn't part of that season.");
       }
@@ -641,8 +650,10 @@ export class InterviewsService {
       locked: b.startsAt.getTime() <= now.getTime() + CHANGE_CUTOFF_MS,
     }));
     const reason =
-      this.unavailable(e, row, list) ??
-      (r.status !== 'confirmed' ? NO_SEAT : null);
+      r.status === 'cancelled'
+        ? 'Your registration is cancelled.'
+        : (this.unavailable(e, row, list) ??
+          (r.status !== 'confirmed' ? NO_SEAT : null));
     return {
       event: { id: e.id, title: e.title },
       status: r.status,
@@ -823,7 +834,8 @@ export class InterviewsService {
         user,
         await this.committeesOf(s.seasonId),
       );
-      if (list.length === 0) continue;
+      // Organisers keep it even without committees, to fix the season.
+      if (list.length === 0 && !manage) continue;
       out.push({
         id: e.id,
         title: e.title,

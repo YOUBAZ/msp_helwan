@@ -4140,5 +4140,75 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(reminders('cand2@test.dev')).toHaveLength(1);
       });
     });
+
+    describe('review fixes', () => {
+      it('keeps a schedule whose season has no committees in the organiser list', async () => {
+        const empty = (
+          await http()
+            .post('/api/admin/seasons')
+            .set(bearer(president))
+            .send({ number: 40 })
+            .expect(201)
+        ).body as { id: string };
+        const ev = await recruitmentEvent(30, 30);
+        await saveSchedule(ev, {
+          seasonId: empty.id,
+          days: [dayIn(30)],
+          dayStart: '10:00',
+          dayEnd: '12:00',
+          slotMinutes: 20,
+          panels: {},
+          open: true,
+        }).expect(200);
+        const m = (
+          await http().get(AI('/mine')).set(bearer(president)).expect(200)
+        ).body as { events: { id: string }[] };
+        expect(m.events.map((e) => e.id)).toContain(ev);
+      });
+
+      it("ignores a default panel count for another season's committee", async () => {
+        const ev = await recruitmentEvent(31, 31);
+        await saveSchedule(ev, {
+          seasonId,
+          days: [dayIn(31)],
+          dayStart: '10:00',
+          dayEnd: '12:00',
+          slotMinutes: 20,
+          panels: { [backEndId]: 2 },
+          open: true,
+        }).expect(200);
+        const s26 = await iseason(26);
+        const res = await saveSchedule(ev, {
+          seasonId: s26.id,
+          days: [dayIn(31)],
+          dayStart: '10:00',
+          dayEnd: '12:00',
+          slotMinutes: 20,
+          panels: { [backEndId]: 1 },
+          open: true,
+        });
+        expect(res.status).toBe(200);
+        // The schedule page lists the committees of a season being picked.
+        const v = (
+          await http()
+            .get(EV(`/${ev}/interview-schedule?seasonId=${seasonId}`))
+            .set(bearer(president))
+            .expect(200)
+        ).body as ScheduleView;
+        expect(v.committees.map((c) => c.id)).toContain(backEndId);
+      });
+
+      it('tells a cancelled registration it is cancelled', async () => {
+        const r = (
+          await idb()
+            .select()
+            .from(eventRegistrations)
+            .where(eq(eventRegistrations.email, 'cand4@test.dev'))
+        )[0];
+        const v = await mine(r.ticketCode);
+        expect(v.open).toBe(false);
+        expect(v.reason).toMatch(/registration is cancelled/);
+      });
+    });
   });
 });

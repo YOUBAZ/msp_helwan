@@ -48,11 +48,28 @@ export default function InterviewSchedule({
           open: true,
         };
   const [d, setD] = useState<Draft>(fresh);
+  // Committees of the season picked in the form (may differ from the saved one).
+  const [committees, setCommittees] = useState(data.committees);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setD(fresh()), [data]);
+  useEffect(() => {
+    setD(fresh());
+    setCommittees(data.committees);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  const pickSeason = async (seasonId: string) => {
+    setSaved("");
+    // Panel counts belong to the old season's committees: start again.
+    setD((x) => ({ ...x, seasonId, panels: {} }));
+    try {
+      const v = await call<ScheduleAdmin>(`/admin/events/${eventId}/interview-schedule?seasonId=${seasonId}`);
+      setCommittees(v.committees);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setSaved("");
@@ -82,7 +99,7 @@ export default function InterviewSchedule({
       <div className="grid md:grid-cols-2 gap-4">
         <label className="space-y-1.5">
           <span className={labelCls}>Committees from season</span>
-          <select value={d.seasonId} onChange={(e) => set("seasonId", e.target.value)} className={inputCls}>
+          <select value={d.seasonId} onChange={(e) => void pickSeason(e.target.value)} className={inputCls}>
             {data.seasons.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} ({s.status})
@@ -143,11 +160,11 @@ export default function InterviewSchedule({
           )}
         </div>
       </div>
-      {data.committees.length > 0 && (
+      {committees.length > 0 && (
         <div className="space-y-1.5">
           <span className={labelCls}>Parallel interviews per committee</span>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {data.committees.map((c) => (
+            {committees.map((c) => (
               <label key={c.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 text-sm font-bold text-slate-700">
                 {c.name}
                 <input
@@ -163,7 +180,7 @@ export default function InterviewSchedule({
           </div>
         </div>
       )}
-      {data.committees.length === 0 && (
+      {committees.length === 0 && (
         <p className="text-sm text-orange-700 font-bold">
           That season has no committees yet. Add them on the Committees page first.
         </p>

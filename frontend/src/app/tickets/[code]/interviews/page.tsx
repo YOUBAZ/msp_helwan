@@ -105,7 +105,24 @@ function BookingPage() {
             </ul>
           )}
           {!v.open ? (
-            <p className="text-slate-600">{v.reason}</p>
+            <>
+              <p className="text-slate-600">{v.reason}</p>
+              {/* Cancelling still works while booking is paused. */}
+              {v.status === "confirmed" &&
+                v.bookings
+                  .filter((b) => !b.locked)
+                  .map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => toggle(b.committeeId, false)}
+                      className="mr-2 px-4 py-2 rounded-xl border border-red-200 text-red-600 text-xs font-black uppercase tracking-widest hover:bg-red-600 hover:text-white disabled:opacity-60"
+                    >
+                      Cancel {b.committee}
+                    </button>
+                  ))}
+            </>
           ) : (
             <InterviewPicker
               committees={v.committees}

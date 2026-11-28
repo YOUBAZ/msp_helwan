@@ -29,8 +29,11 @@ export class AdminInterviewScheduleController {
   constructor(private readonly interviews: InterviewsService) {}
 
   @Get(':id/interview-schedule')
-  view(@Param('id', ParseUUIDPipe) id: string) {
-    return this.interviews.scheduleView(id);
+  view(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('seasonId') seasonId?: string,
+  ) {
+    return this.interviews.scheduleView(id, seasonId || undefined);
   }
 
   @Put(':id/interview-schedule')
