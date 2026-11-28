@@ -1,29 +1,44 @@
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import {
   type Committee,
   CommitteesService,
 } from '../../committees/committees.service';
 import { DB, type Database } from '../../db/database';
+import type { Tx } from '../../db/reorder';
+import { lockEvent } from '../lock';
 import {
   events,
   interviewBlocks,
   interviewBookings,
+  interviewHolds,
   interviewSchedules,
   seasons,
 } from '../../db/schema';
 import type { ScheduleDto } from './dto';
 import {
+  CHANGE_CUTOFF_MS,
   daysWithinEvent,
+  freeSlots,
+  HOLD_MINUTES,
   isRecruitment,
   type ScheduleRules,
   slotStarts,
 } from './slots';
+
+const NOT_OPEN = "Interview booking isn't open yet.";
+const TAKEN = 'That time was just taken — pick another.';
+const NOT_BOOKABLE = "That time can't be booked. Pick one of the free times.";
+
+type Conn = Tx | Database;
+/** committeeId → (slot ms → places used). */
+export type Taken = Map<string, Map<number, number>>;
 
 type EventRow = typeof events.$inferSelect;
 type SeasonRow = typeof seasons.$inferSelect;
@@ -64,8 +79,11 @@ export class InterviewsService {
     return e;
   }
 
-  async scheduleRow(eventId: string): Promise<ScheduleRow | null> {
-    const [s] = await this.db
+  async scheduleRow(
+    eventId: string,
+    conn: Conn = this.db,
+  ): Promise<ScheduleRow | null> {
+    const [s] = await conn
       .select()
       .from(interviewSchedules)
       .where(eq(interviewSchedules.eventId, eventId));
@@ -224,5 +242,245 @@ export class InterviewsService {
         .insert(interviewBlocks)
         .values({ eventId, committeeId, startsAt: at });
     }
+  }
+
+  // ---------- Availability ----------
+
+  /** Why booking isn't possible for this event right now, or null. */
+  unavailable(
+    e: EventRow,
+    row: ScheduleRow | null,
+    list: Committee[],
+  ): string | null {
+    if (!isRecruitment(e) || !e.published || e.cancelledAt) return NOT_OPEN;
+    if (!row || !row.open || list.length === 0) return NOT_OPEN;
+    return null;
+  }
+
+  /** Bookings plus unexpired holds of other browsers, per committee and slot. */
+  async taken(
+    conn: Conn,
+    eventId: string,
+    now: Date,
+    exceptToken?: string,
+  ): Promise<Taken> {
+    const out: Taken = new Map();
+    const add = (committeeId: string, at: Date) => {
+      const m = out.get(committeeId) ?? new Map<number, number>();
+      m.set(at.getTime(), (m.get(at.getTime()) ?? 0) + 1);
+      out.set(committeeId, m);
+    };
+    const bookings = await conn
+      .select({
+        committeeId: interviewBookings.committeeId,
+        startsAt: interviewBookings.startsAt,
+      })
+      .from(interviewBookings)
+      .where(eq(interviewBookings.eventId, eventId));
+    for (const b of bookings) add(b.committeeId, b.startsAt);
+    const holds = await conn
+      .select()
+      .from(interviewHolds)
+      .where(
+        and(
+          eq(interviewHolds.eventId, eventId),
+          gt(interviewHolds.expiresAt, now),
+          ...(exceptToken ? [ne(interviewHolds.token, exceptToken)] : []),
+        ),
+      );
+    for (const h of holds) add(h.committeeId, h.startsAt);
+    return out;
+  }
+
+  /** Blocked slots: for every committee, and per committee. */
+  async blocked(conn: Conn, eventId: string) {
+    const rows = await conn
+      .select()
+      .from(interviewBlocks)
+      .where(eq(interviewBlocks.eventId, eventId));
+    const all = new Set<number>();
+    const per = new Map<string, Set<number>>();
+    for (const b of rows) {
+      if (!b.committeeId) all.add(b.startsAt.getTime());
+      else {
+        const set = per.get(b.committeeId) ?? new Set<number>();
+        set.add(b.startsAt.getTime());
+        per.set(b.committeeId, set);
+      }
+    }
+    return (committeeId: string) =>
+      new Set([...all, ...(per.get(committeeId) ?? [])]);
+  }
+
+  /** Free slot starts (ISO) per committee. */
+  async free(
+    conn: Conn,
+    row: ScheduleRow,
+    list: Committee[],
+    now: Date,
+    exceptToken?: string,
+  ): Promise<Record<string, string[]>> {
+    const slots = slotStarts(rulesOf(row));
+    const taken = await this.taken(conn, row.eventId, now, exceptToken);
+    const blockedFor = await this.blocked(conn, row.eventId);
+    return Object.fromEntries(
+      list.map((c) => [
+        c.id,
+        freeSlots({
+          slots,
+          panels: panelsFor(row, c.id),
+          blocked: blockedFor(c.id),
+          taken: taken.get(c.id) ?? new Map<number, number>(),
+          now,
+        }).map((d) => d.toISOString()),
+      ]),
+    );
+  }
+
+  /** Is `at` a slot this committee could take (ignoring capacity)? */
+  async bookableTime(
+    conn: Conn,
+    row: ScheduleRow,
+    committeeId: string,
+    at: Date,
+    now: Date,
+    ignoreRules = false,
+  ): Promise<boolean> {
+    if (!slotStarts(rulesOf(row)).some((s) => s.getTime() === at.getTime())) {
+      return false;
+    }
+    if (ignoreRules) return true;
+    if (at.getTime() < now.getTime() + CHANGE_CUTOFF_MS) return false;
+    return !(await this.blocked(conn, row.eventId))(committeeId).has(
+      at.getTime(),
+    );
+  }
+
+  /** Places used in one committee slot (bookings + other browsers' holds). */
+  async used(
+    conn: Conn,
+    eventId: string,
+    committeeId: string,
+    at: Date,
+    now: Date,
+    exceptToken?: string,
+  ) {
+    const t = await this.taken(conn, eventId, now, exceptToken);
+    return t.get(committeeId)?.get(at.getTime()) ?? 0;
+  }
+
+  // ---------- Public: registration page ----------
+
+  async publicSlots(eventId: string, token?: string) {
+    const e = await this.event(eventId);
+    const row = await this.scheduleRow(eventId);
+    const list = row ? await this.committeesOf(row.seasonId) : [];
+    const reason = this.unavailable(e, row, list);
+    const committees = list.map((c) => ({
+      id: c.id,
+      name: c.name,
+      icon: c.icon,
+      track: c.track,
+    }));
+    if (reason || !row) {
+      return { open: false, reason, committees: [], free: {}, held: [] };
+    }
+    const now = new Date();
+    const held = token
+      ? await this.db
+          .select()
+          .from(interviewHolds)
+          .where(
+            and(
+              eq(interviewHolds.eventId, eventId),
+              eq(interviewHolds.token, token),
+              gt(interviewHolds.expiresAt, now),
+            ),
+          )
+      : [];
+    return {
+      open: true,
+      committees,
+      free: await this.free(this.db, row, list, now, token),
+      held: held.map((h) => ({
+        committeeId: h.committeeId,
+        startsAt: h.startsAt.toISOString(),
+        expiresAt: h.expiresAt.toISOString(),
+      })),
+    };
+  }
+
+  /** Hold a place for 15 minutes for this browser (replaces its hold for the committee). */
+  async hold(
+    eventId: string,
+    committeeId: string,
+    token: string,
+    startsAt: string,
+  ) {
+    const now = new Date();
+    const at = new Date(startsAt);
+    // Committees are read before the transaction: PGlite has one connection,
+    // so every query inside it must go through `tx`.
+    const before = await this.scheduleRow(eventId);
+    const list = before ? await this.committeesOf(before.seasonId) : [];
+    return this.db.transaction(async (tx) => {
+      const e = await lockEvent(tx, eventId);
+      const row = await this.scheduleRow(eventId, tx);
+      if (
+        this.unavailable(e, row, list) ||
+        !row ||
+        row.seasonId !== before?.seasonId
+      ) {
+        throw new BadRequestException(NOT_OPEN);
+      }
+      if (!list.some((c) => c.id === committeeId)) {
+        throw new BadRequestException(NOT_BOOKABLE);
+      }
+      await tx
+        .delete(interviewHolds)
+        .where(
+          and(
+            eq(interviewHolds.eventId, eventId),
+            lt(interviewHolds.expiresAt, now),
+          ),
+        );
+      await tx
+        .delete(interviewHolds)
+        .where(
+          and(
+            eq(interviewHolds.eventId, eventId),
+            eq(interviewHolds.committeeId, committeeId),
+            eq(interviewHolds.token, token),
+          ),
+        );
+      if (!(await this.bookableTime(tx, row, committeeId, at, now))) {
+        throw new BadRequestException(NOT_BOOKABLE);
+      }
+      const used = await this.used(tx, eventId, committeeId, at, now, token);
+      if (used >= panelsFor(row, committeeId)) {
+        throw new ConflictException(TAKEN);
+      }
+      const expiresAt = new Date(now.getTime() + HOLD_MINUTES * 60_000);
+      await tx
+        .insert(interviewHolds)
+        .values({ eventId, committeeId, startsAt: at, token, expiresAt });
+      return {
+        committeeId,
+        startsAt: at.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      };
+    });
+  }
+
+  async release(eventId: string, committeeId: string, token: string) {
+    await this.db
+      .delete(interviewHolds)
+      .where(
+        and(
+          eq(interviewHolds.eventId, eventId),
+          eq(interviewHolds.committeeId, committeeId),
+          eq(interviewHolds.token, token),
+        ),
+      );
   }
 }

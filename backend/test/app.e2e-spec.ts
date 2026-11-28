@@ -10,6 +10,9 @@ import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
 import { cairoDate } from '../src/events/timeline';
 import { cairoLocalToUtc } from '../src/events/interviews/slots';
+import { InterviewsService } from '../src/events/interviews/interviews.service';
+import { interviewHolds } from '../src/db/schema';
+import type { Database } from '../src/db/database';
 
 type Role = {
   id: string;
@@ -3487,6 +3490,113 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(
           (await saveSchedule(eventId, baseSchedule(), leaderToken)).status,
         ).toBe(403);
+      });
+    });
+
+    type Slots = {
+      open: boolean;
+      reason?: string;
+      committees: { id: string; name: string }[];
+      free: Record<string, string[]>;
+      held: { committeeId: string; startsAt: string; expiresAt: string }[];
+    };
+    const tokenA = 'a'.repeat(40);
+    const tokenB = 'b'.repeat(40);
+    const tokenC = 'c'.repeat(40);
+    const slotsFor = async (id: string, token?: string) =>
+      (
+        await http()
+          .get(
+            `/api/events/${id}/interview-slots${token ? `?token=${token}` : ''}`,
+          )
+          .expect(200)
+      ).body as Slots;
+    const hold = (id: string, committeeId: string, token: string, at: string) =>
+      http()
+        .put(`/api/events/${id}/interview-holds/${committeeId}`)
+        .send({ token, startsAt: at });
+    /** Direct DB access (as the points block does) to expire holds. */
+    const idb = () => {
+      const service: unknown = app.get(InterviewsService);
+      return (service as { db: Database }).db;
+    };
+
+    describe('holds', () => {
+      it('lists free slots per committee', async () => {
+        const v = await slotsFor(eventId);
+        expect(v.open).toBe(true);
+        expect(v.free[devOpsId]).toContain(slot(0));
+        // Blocked for DevOps only.
+        expect(v.free[devOpsId]).not.toContain(slot(5));
+        expect(v.free[backEndId]).toContain(slot(5));
+        const other = await recruitmentEvent(20, 20);
+        const closed = await slotsFor(other);
+        expect(closed.open).toBe(false);
+        expect(closed.reason).toMatch(/isn't open yet/);
+      });
+
+      it('holds a place for one browser only', async () => {
+        await hold(eventId, devOpsId, tokenA, slot(0)).expect(200);
+        const taken = await hold(eventId, devOpsId, tokenB, slot(0));
+        expect(taken.status).toBe(409);
+        expect(JSON.stringify(taken.body)).toMatch(/just taken/);
+        expect((await slotsFor(eventId, tokenB)).free[devOpsId]).not.toContain(
+          slot(0),
+        );
+        const mine = await slotsFor(eventId, tokenA);
+        expect(mine.free[devOpsId]).toContain(slot(0));
+        expect(mine.held).toEqual([
+          expect.objectContaining({ committeeId: devOpsId, startsAt: slot(0) }),
+        ]);
+      });
+
+      it('releases the old place when re-picking', async () => {
+        await hold(eventId, devOpsId, tokenA, slot(1)).expect(200);
+        await hold(eventId, devOpsId, tokenB, slot(0)).expect(200);
+        await http()
+          .delete(
+            `/api/events/${eventId}/interview-holds/${devOpsId}?token=${tokenB}`,
+          )
+          .expect(204);
+        await hold(eventId, devOpsId, tokenC, slot(0)).expect(200);
+        await http()
+          .delete(
+            `/api/events/${eventId}/interview-holds/${devOpsId}?token=${tokenC}`,
+          )
+          .expect(204);
+      });
+
+      it('frees a place when its hold expires', async () => {
+        await idb()
+          .update(interviewHolds)
+          .set({ expiresAt: new Date(Date.now() - 1000) });
+        await hold(eventId, devOpsId, tokenB, slot(1)).expect(200);
+        await http()
+          .delete(
+            `/api/events/${eventId}/interview-holds/${devOpsId}?token=${tokenB}`,
+          )
+          .expect(204);
+      });
+
+      it('counts holds against parallel panels', async () => {
+        await hold(eventId, backEndId, tokenA, slot(2)).expect(200);
+        await hold(eventId, backEndId, tokenB, slot(2)).expect(200);
+        expect((await hold(eventId, backEndId, tokenC, slot(2))).status).toBe(
+          409,
+        );
+        for (const t of [tokenA, tokenB]) {
+          await http()
+            .delete(
+              `/api/events/${eventId}/interview-holds/${backEndId}?token=${t}`,
+            )
+            .expect(204);
+        }
+      });
+
+      it('refuses bad tokens and unbookable times', async () => {
+        await hold(eventId, devOpsId, 'short', slot(2)).expect(400);
+        await hold(eventId, devOpsId, tokenA, slot(5)).expect(400); // blocked
+        await hold(eventId, devOpsId, tokenA, slot(0, 13)).expect(400);
       });
     });
   });

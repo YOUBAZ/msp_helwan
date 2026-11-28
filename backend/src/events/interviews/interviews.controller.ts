@@ -8,9 +8,11 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Auth } from '../../access/auth.guard';
-import { BlockDto, ScheduleDto } from './dto';
+import { BlockDto, HoldDto, ScheduleDto } from './dto';
 import { InterviewsService } from './interviews.service';
 
 /** Organisers: an event's interview schedule. Requires "interviews.manage". */
@@ -38,5 +40,39 @@ export class AdminInterviewScheduleController {
   @HttpCode(204)
   unblock(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockDto) {
     return this.interviews.setBlock(id, dto, false);
+  }
+}
+
+/** Public: free interview times and 15-minute holds on the registration page. */
+@Controller('events')
+export class PublicInterviewsController {
+  constructor(private readonly interviews: InterviewsService) {}
+
+  @Get(':id/interview-slots')
+  slots(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('token') token?: string,
+  ) {
+    return this.interviews.publicSlots(id, token || undefined);
+  }
+
+  @Put(':id/interview-holds/:committeeId')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  hold(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('committeeId', ParseUUIDPipe) committeeId: string,
+    @Body() dto: HoldDto,
+  ) {
+    return this.interviews.hold(id, committeeId, dto.token, dto.startsAt);
+  }
+
+  @Delete(':id/interview-holds/:committeeId')
+  @HttpCode(204)
+  release(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('committeeId', ParseUUIDPipe) committeeId: string,
+    @Query('token') token = '',
+  ) {
+    return this.interviews.release(id, committeeId, token);
   }
 }

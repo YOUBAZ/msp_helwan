@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { CommitteesModule } from '../committees/committees.module';
 import { MediaModule } from '../media/media.module';
-import { AdminInterviewScheduleController } from './interviews/interviews.controller';
+import {
+  AdminInterviewScheduleController,
+  PublicInterviewsController,
+} from './interviews/interviews.controller';
 import { InterviewsService } from './interviews/interviews.service';
 import {
   AdminEventsController,
@@ -23,6 +26,7 @@ import { RemindersController } from './reminders.controller';
     BoardRegistrationsController,
     RemindersController,
     AdminInterviewScheduleController,
+    PublicInterviewsController,
   ],
   providers: [EventsService, RegistrationsService, InterviewsService],
   exports: [InterviewsService],

@@ -24,6 +24,7 @@ import {
   waitlistedEmail,
 } from './emails';
 import { EventsService } from './events.service';
+import { lockEvent } from './lock';
 import {
   type EventRow,
   NO_COUNTS,
@@ -88,14 +89,8 @@ export class RegistrationsService {
   // ---------- Helpers ----------
 
   /** Lock the event row for the rest of the transaction (seat changes are serialised). */
-  private async lockEvent(tx: Tx, eventId: string): Promise<EventRow> {
-    const [e] = await tx
-      .select()
-      .from(events)
-      .where(eq(events.id, eventId))
-      .for('update');
-    if (!e) throw new NotFoundException('Event not found.');
-    return e;
+  private lockEvent(tx: Tx, eventId: string): Promise<EventRow> {
+    return lockEvent(tx, eventId);
   }
 
   private async confirmedCount(tx: Tx | Database, eventId: string) {
