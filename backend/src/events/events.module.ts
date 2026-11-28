@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { CommitteesModule } from '../committees/committees.module';
 import { MediaModule } from '../media/media.module';
+import { AdminInterviewScheduleController } from './interviews/interviews.controller';
+import { InterviewsService } from './interviews/interviews.service';
 import {
   AdminEventsController,
   BoardRegistrationsController,
@@ -12,14 +15,16 @@ import { RegistrationsService } from './registrations.service';
 import { RemindersController } from './reminders.controller';
 
 @Module({
-  imports: [MediaModule, PointsModule],
+  imports: [MediaModule, PointsModule, CommitteesModule],
   controllers: [
     PublicEventsController,
     TicketsController,
     AdminEventsController,
     BoardRegistrationsController,
     RemindersController,
+    AdminInterviewScheduleController,
   ],
-  providers: [EventsService, RegistrationsService],
+  providers: [EventsService, RegistrationsService, InterviewsService],
+  exports: [InterviewsService],
 })
 export class EventsModule {}

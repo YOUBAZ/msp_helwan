@@ -8,6 +8,8 @@ import { AppModule } from '../src/app.module';
 import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
+import { cairoDate } from '../src/events/timeline';
+import { cairoLocalToUtc } from '../src/events/interviews/slots';
 
 type Role = {
   id: string;
@@ -3294,6 +3296,197 @@ describe('MSP Tech Club API (e2e)', () => {
           .get(A('/committees/people'))
           .set(bearer(leaderToken))
           .expect(403);
+      });
+    });
+
+    /** The Cairo calendar day `n` days from now, as YYYY-MM-DD. */
+    const dayIn = (n: number) =>
+      cairoDate(new Date(Date.now() + n * 24 * 3600 * 1000));
+    const EV = (path = '') => `/api/admin/events${path}`;
+    /** A published Recruitment event running from `from` to `to` days ahead. */
+    const recruitmentEvent = async (
+      from: number,
+      to: number,
+      extra: Record<string, unknown> = {},
+    ) => {
+      const ev = (
+        await http()
+          .post(EV())
+          .set(bearer(president))
+          .send({
+            title: `Recruitment ${from}-${to}`,
+            category: 'Recruitment',
+            startsAt: cairoLocalToUtc(dayIn(from), '09:00').toISOString(),
+            ...extra,
+          })
+          .expect(201)
+      ).body as { id: string };
+      await http()
+        .patch(EV(`/${ev.id}`))
+        .set(bearer(president))
+        .send({
+          published: true,
+          venue: 'Hall A',
+          endsAt: cairoLocalToUtc(dayIn(to), '18:00').toISOString(),
+        })
+        .expect(200);
+      return ev.id;
+    };
+    type ScheduleView = {
+      schedule: {
+        seasonId: string;
+        days: string[];
+        dayStart: string;
+        dayEnd: string;
+        slotMinutes: number;
+        panels: Record<string, number>;
+        open: boolean;
+      } | null;
+      seasons: { id: string; number: number }[];
+      defaultSeasonId: string;
+      committees: { id: string; name: string }[];
+      blocks: { committeeId: string | null; startsAt: string }[];
+    };
+    const scheduleOf = async (eventId: string, t = president) =>
+      (
+        await http()
+          .get(EV(`/${eventId}/interview-schedule`))
+          .set(bearer(t))
+          .expect(200)
+      ).body as ScheduleView;
+    const saveSchedule = (eventId: string, body: object, t = president) =>
+      http()
+        .put(EV(`/${eventId}/interview-schedule`))
+        .set(bearer(t))
+        .send(body);
+    let eventId = '';
+    let backEndId = '';
+    let devOpsId = '';
+    let seasonId = '';
+    const baseSchedule = () => ({
+      seasonId,
+      days: [dayIn(10), dayIn(11)],
+      dayStart: '10:00',
+      dayEnd: '12:00',
+      slotMinutes: 20,
+      panels: { [backEndId]: 2 },
+      open: true,
+    });
+    /** Slot start `i` (0-based) of the first interview day, as ISO. */
+    const slot = (i: number, day = 10) =>
+      new Date(
+        cairoLocalToUtc(dayIn(day), '10:00').getTime() + i * 20 * 60_000,
+      ).toISOString();
+
+    describe('schedule', () => {
+      it('is only for Recruitment events', async () => {
+        const other = (
+          await http()
+            .post(EV())
+            .set(bearer(president))
+            .send({
+              title: 'Workshop',
+              category: 'Workshop',
+              startsAt: cairoLocalToUtc(dayIn(10), '09:00').toISOString(),
+            })
+            .expect(201)
+        ).body as { id: string };
+        const c = await ensureCommittees();
+        const res = await saveSchedule(other.id, {
+          seasonId: c.season.id,
+          days: [dayIn(10)],
+          dayStart: '10:00',
+          dayEnd: '12:00',
+          slotMinutes: 20,
+          panels: {},
+          open: true,
+        });
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toMatch(/Recruitment category/);
+      });
+
+      it('defaults to the current season and saves a schedule', async () => {
+        const c = await ensureCommittees();
+        backEndId = c.backEnd.id;
+        devOpsId = c.devOps.id;
+        eventId = await recruitmentEvent(10, 12);
+        const before = await scheduleOf(eventId);
+        expect(before.schedule).toBeNull();
+        expect(before.defaultSeasonId).toBe(c.season.id);
+        seasonId = before.defaultSeasonId;
+        const res = await saveSchedule(eventId, baseSchedule());
+        expect(res.status).toBe(200);
+        const after = await scheduleOf(eventId);
+        expect(after.schedule).toMatchObject({
+          days: [dayIn(10), dayIn(11)],
+          slotMinutes: 20,
+          panels: { [backEndId]: 2 },
+          open: true,
+        });
+        expect(after.committees.map((x) => x.id)).toEqual(
+          expect.arrayContaining([backEndId, devOpsId]),
+        );
+      });
+
+      it('checks days and hours', async () => {
+        const outside = await saveSchedule(eventId, {
+          ...baseSchedule(),
+          days: [dayIn(13)],
+        });
+        expect(outside.status).toBe(400);
+        expect(JSON.stringify(outside.body)).toMatch(
+          /between the event's start and end dates/,
+        );
+        const backwards = await saveSchedule(eventId, {
+          ...baseSchedule(),
+          dayStart: '12:00',
+          dayEnd: '10:00',
+        });
+        expect(backwards.status).toBe(400);
+        const panels = await saveSchedule(eventId, {
+          ...baseSchedule(),
+          panels: { [backEndId]: 11 },
+        });
+        expect(panels.status).toBe(400);
+      });
+
+      it('blocks and unblocks slots', async () => {
+        const block = (body: object) =>
+          http()
+            .post(EV(`/${eventId}/interview-blocks`))
+            .set(bearer(president))
+            .send(body);
+        await block({ committeeId: devOpsId, startsAt: slot(5) }).expect(201);
+        await block({ committeeId: null, startsAt: slot(4) }).expect(201);
+        await block({ committeeId: devOpsId, startsAt: slot(0, 13) }).expect(
+          400,
+        );
+        let v = await scheduleOf(eventId);
+        expect(v.blocks).toEqual(
+          expect.arrayContaining([
+            { committeeId: devOpsId, startsAt: slot(5) },
+            { committeeId: null, startsAt: slot(4) },
+          ]),
+        );
+        await http()
+          .delete(EV(`/${eventId}/interview-blocks`))
+          .set(bearer(president))
+          .send({ committeeId: null, startsAt: slot(4) })
+          .expect(204);
+        v = await scheduleOf(eventId);
+        expect(v.blocks).toEqual([
+          { committeeId: devOpsId, startsAt: slot(5) },
+        ]);
+      });
+
+      it('requires interviews.manage', async () => {
+        await http()
+          .get(EV(`/${eventId}/interview-schedule`))
+          .set(bearer(leaderToken))
+          .expect(403);
+        expect(
+          (await saveSchedule(eventId, baseSchedule(), leaderToken)).status,
+        ).toBe(403);
       });
     });
   });
