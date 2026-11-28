@@ -11,8 +11,15 @@ import {
   Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { Auth } from '../../access/auth.guard';
-import { BlockDto, HoldDto, ScheduleDto, SlotTimeDto } from './dto';
+import { Auth, Me } from '../../access/auth.guard';
+import type { CurrentUser } from '../../access/current-user';
+import {
+  AdminBookDto,
+  BlockDto,
+  HoldDto,
+  ScheduleDto,
+  SlotTimeDto,
+} from './dto';
 import { InterviewsService } from './interviews.service';
 
 /** Organisers: an event's interview schedule. Requires "interviews.manage". */
@@ -40,6 +47,48 @@ export class AdminInterviewScheduleController {
   @HttpCode(204)
   unblock(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockDto) {
     return this.interviews.setBlock(id, dto, false);
+  }
+  @Post(':id/interviews')
+  book(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AdminBookDto) {
+    return this.interviews.adminBook(id, dto);
+  }
+}
+
+/** Organisers move or cancel any booking. Requires "interviews.manage". */
+@Controller('admin/interviews')
+@Auth('interviews.manage')
+export class AdminInterviewsController {
+  constructor(private readonly interviews: InterviewsService) {}
+
+  @Put(':bookingId')
+  move(
+    @Param('bookingId', ParseUUIDPipe) id: string,
+    @Body() dto: SlotTimeDto,
+  ) {
+    return this.interviews.adminMove(id, dto.startsAt);
+  }
+
+  @Delete(':bookingId')
+  @HttpCode(204)
+  cancel(@Param('bookingId', ParseUUIDPipe) id: string) {
+    return this.interviews.adminCancel(id);
+  }
+}
+
+/** Calendars: organisers and committee leaders (checked per event). */
+@Controller('admin')
+@Auth()
+export class InterviewCalendarsController {
+  constructor(private readonly interviews: InterviewsService) {}
+
+  @Get('interviews/mine')
+  mine(@Me() me: CurrentUser) {
+    return this.interviews.mine(me);
+  }
+
+  @Get('events/:id/interviews')
+  view(@Param('id', ParseUUIDPipe) id: string, @Me() me: CurrentUser) {
+    return this.interviews.boardView(id, me);
   }
 }
 

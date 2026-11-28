@@ -1,11 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, count, desc, eq, gt, isNull, lt, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lt, ne } from 'drizzle-orm';
 import {
   type Committee,
   CommitteesService,
@@ -20,9 +21,12 @@ import {
   interviewMovedEmail,
 } from '../emails';
 import { ticketUrl } from '../tickets';
+import { type CurrentUser, hasAll } from '../../access/current-user';
+import type { AdminBookDto } from './dto';
 import type { Tx } from '../../db/reorder';
 import { lockEvent } from '../lock';
 import {
+  committeeLeaders,
   eventRegistrations,
   events,
   interviewBlocks,
@@ -770,6 +774,309 @@ export class InterviewsService {
         },
         false,
         this.bookingLink(code),
+      ),
+    );
+  }
+
+  // ---------- Organisers and committee leaders ----------
+
+  /** Committees of the season this user leads (all of them for managers). */
+  private async visibleCommittees(user: CurrentUser, list: Committee[]) {
+    if (hasAll(user, ['interviews.manage'])) return list;
+    if (list.length === 0) return [];
+    const led = await this.db
+      .select({ committeeId: committeeLeaders.committeeId })
+      .from(committeeLeaders)
+      .where(
+        and(
+          eq(committeeLeaders.userId, user.id),
+          inArray(
+            committeeLeaders.committeeId,
+            list.map((c) => c.id),
+          ),
+        ),
+      );
+    const ids = new Set(led.map((l) => l.committeeId));
+    return list.filter((c) => ids.has(c.id));
+  }
+
+  /** Recruitment events with a schedule where the user has a calendar. */
+  async mine(user: CurrentUser) {
+    const manage = hasAll(user, ['interviews.manage']);
+    const rows = await this.db
+      .select({ s: interviewSchedules, e: events })
+      .from(interviewSchedules)
+      .innerJoin(events, eq(events.id, interviewSchedules.eventId))
+      .orderBy(desc(events.startsAt));
+    const out: {
+      id: string;
+      title: string;
+      startsAt: string;
+      committees: { id: string; name: string }[];
+    }[] = [];
+    for (const { s, e } of rows) {
+      if (!e.published || !isRecruitment(e)) continue;
+      const list = await this.visibleCommittees(
+        user,
+        await this.committeesOf(s.seasonId),
+      );
+      if (list.length === 0) continue;
+      out.push({
+        id: e.id,
+        title: e.title,
+        startsAt: e.startsAt.toISOString(),
+        committees: list.map((c) => ({ id: c.id, name: c.name })),
+      });
+    }
+    return { events: out, manage };
+  }
+
+  /** Bookings whose time isn't a slot any more, or beyond a committee's panels. */
+  private needsMoving(
+    row: ScheduleRow,
+    bookings: (typeof interviewBookings.$inferSelect)[],
+  ): Set<string> {
+    const valid = new Set(slotStarts(rulesOf(row)).map((d) => d.getTime()));
+    const out = new Set<string>();
+    const groups = new Map<string, typeof bookings>();
+    for (const b of bookings) {
+      if (!valid.has(b.startsAt.getTime())) {
+        out.add(b.id);
+        continue;
+      }
+      const key = `${b.committeeId}|${b.startsAt.getTime()}`;
+      groups.set(key, [...(groups.get(key) ?? []), b]);
+    }
+    for (const list of groups.values()) {
+      const panels = panelsFor(row, list[0].committeeId);
+      if (list.length <= panels) continue;
+      // Whoever arrived in the slot last is the one to move.
+      const order = [...list].sort(
+        (a, b) => a.updatedAt.getTime() - b.updatedAt.getTime(),
+      );
+      for (const b of order.slice(panels)) out.add(b.id);
+    }
+    return out;
+  }
+
+  async boardView(eventId: string, user: CurrentUser) {
+    const e = await this.event(eventId);
+    const row = await this.scheduleRow(eventId);
+    if (!row) throw new NotFoundException('No interview schedule yet.');
+    const all = await this.committeesOf(row.seasonId);
+    const manage = hasAll(user, ['interviews.manage']);
+    const visible = await this.visibleCommittees(user, all);
+    if (!manage && visible.length === 0) {
+      throw new ForbiddenException(
+        "You don't lead a committee in this recruitment.",
+      );
+    }
+    const names = new Map(all.map((c) => [c.id, c.name]));
+    const ids = new Set(visible.map((c) => c.id));
+    const bookings = await this.db
+      .select()
+      .from(interviewBookings)
+      .where(eq(interviewBookings.eventId, eventId))
+      .orderBy(interviewBookings.startsAt);
+    const regs = await this.db
+      .select()
+      .from(eventRegistrations)
+      .where(eq(eventRegistrations.eventId, eventId));
+    const regById = new Map(regs.map((r) => [r.id, r]));
+    const moving = this.needsMoving(row, bookings);
+    const shown = bookings.filter((b) => ids.has(b.committeeId));
+    const withBookings = new Set(bookings.map((b) => b.registrationId));
+    return {
+      event: { id: e.id, title: e.title },
+      schedule: await this.toView(row),
+      form: e.form,
+      committees: visible,
+      slots: slotStarts(rulesOf(row)).map((d) => d.toISOString()),
+      bookings: shown.map((b) => {
+        const r = regById.get(b.registrationId)!;
+        return {
+          id: b.id,
+          registrationId: r.id,
+          name: r.name,
+          email: r.email,
+          committeeId: b.committeeId,
+          startsAt: b.startsAt.toISOString(),
+          answers: r.answers,
+          otherInterviews: bookings
+            .filter((o) => o.registrationId === r.id && o.id !== b.id)
+            .map((o) => ({
+              committee: names.get(o.committeeId) ?? 'Committee',
+              startsAt: o.startsAt.toISOString(),
+            })),
+        };
+      }),
+      needsMoving: shown.filter((b) => moving.has(b.id)).map((b) => b.id),
+      ...(manage
+        ? {
+            notBooked: regs
+              .filter(
+                (r) => r.status === 'confirmed' && !withBookings.has(r.id),
+              )
+              .map((r) => ({
+                registrationId: r.id,
+                name: r.name,
+                email: r.email,
+              })),
+          }
+        : {}),
+    };
+  }
+
+  /**
+   * Organiser booking or move: ignores the 24-hour rule and blocks, never
+   * capacity or the no-overlap rule.
+   */
+  private async organiserSet(
+    eventId: string,
+    registrationId: string,
+    committeeId: string,
+    at: Date,
+    bookingId?: string,
+  ) {
+    const now = new Date();
+    const before = await this.scheduleRow(eventId);
+    const list = before ? await this.committeesOf(before.seasonId) : [];
+    const c = list.find((x) => x.id === committeeId);
+    if (!before || !c) throw new BadRequestException(NOT_BOOKABLE);
+    let previous: Date | null = null;
+    const e = await this.db.transaction(async (tx) => {
+      const e = await lockEvent(tx, eventId);
+      const row = await this.scheduleRow(eventId, tx);
+      if (!row || row.seasonId !== before.seasonId) {
+        throw new BadRequestException(NOT_OPEN);
+      }
+      if (!(await this.bookableTime(tx, row, committeeId, at, now, true))) {
+        throw new BadRequestException(NOT_BOOKABLE);
+      }
+      const mine = await this.bookingsOf(tx, registrationId);
+      const existing = bookingId
+        ? mine.find((b) => b.id === bookingId)
+        : mine.find((b) => b.committeeId === committeeId);
+      if (!bookingId && existing) {
+        throw new ConflictException(
+          'This candidate already has an interview with that committee.',
+        );
+      }
+      if (existing && existing.startsAt.getTime() === at.getTime()) return e;
+      if (
+        mine.some(
+          (b) => b.id !== existing?.id && b.startsAt.getTime() === at.getTime(),
+        )
+      ) {
+        throw new ConflictException(
+          'The candidate has another interview at that time.',
+        );
+      }
+      if (
+        (await this.used(tx, eventId, committeeId, at, now)) >=
+        panelsFor(row, committeeId)
+      ) {
+        throw new ConflictException('That time is full for this committee.');
+      }
+      if (existing) {
+        previous = existing.startsAt;
+        await tx
+          .update(interviewBookings)
+          .set({ startsAt: at, updatedAt: now, reminderSentAt: null })
+          .where(eq(interviewBookings.id, existing.id));
+      } else {
+        await tx.insert(interviewBookings).values({
+          eventId,
+          registrationId,
+          committeeId,
+          startsAt: at,
+        });
+      }
+      return e;
+    });
+    const [r] = await this.db
+      .select()
+      .from(eventRegistrations)
+      .where(eq(eventRegistrations.id, registrationId));
+    const link = this.bookingLink(r.ticketCode);
+    const from = previous as Date | null;
+    if (from) {
+      await this.mail.send(
+        interviewMovedEmail(r, e, c.name, from, at, link, true),
+      );
+    } else {
+      await this.mail.send(
+        interviewBookedEmail(r, e, { committee: c.name, startsAt: at }, link),
+      );
+    }
+    return { registrationId, committeeId, startsAt: at.toISOString() };
+  }
+
+  async adminBook(eventId: string, dto: AdminBookDto) {
+    const [r] = await this.db
+      .select()
+      .from(eventRegistrations)
+      .where(
+        and(
+          eq(eventRegistrations.id, dto.registrationId),
+          eq(eventRegistrations.eventId, eventId),
+        ),
+      );
+    if (!r) throw new NotFoundException('Registration not found.');
+    if (r.status !== 'confirmed') {
+      throw new BadRequestException('Only confirmed candidates can be booked.');
+    }
+    return this.organiserSet(
+      eventId,
+      r.id,
+      dto.committeeId,
+      new Date(dto.startsAt),
+    );
+  }
+
+  private async booking(id: string) {
+    const [b] = await this.db
+      .select()
+      .from(interviewBookings)
+      .where(eq(interviewBookings.id, id));
+    if (!b) throw new NotFoundException('Interview not found.');
+    return b;
+  }
+
+  async adminMove(bookingId: string, startsAt: string) {
+    const b = await this.booking(bookingId);
+    return this.organiserSet(
+      b.eventId,
+      b.registrationId,
+      b.committeeId,
+      new Date(startsAt),
+      b.id,
+    );
+  }
+
+  async adminCancel(bookingId: string) {
+    const b = await this.booking(bookingId);
+    const e = await this.event(b.eventId);
+    const row = await this.scheduleRow(b.eventId);
+    const list = row ? await this.committeesOf(row.seasonId) : [];
+    const [r] = await this.db
+      .select()
+      .from(eventRegistrations)
+      .where(eq(eventRegistrations.id, b.registrationId));
+    await this.db
+      .delete(interviewBookings)
+      .where(eq(interviewBookings.id, b.id));
+    await this.mail.send(
+      interviewCancelledEmail(
+        r,
+        e,
+        {
+          committee:
+            list.find((c) => c.id === b.committeeId)?.name ?? 'Committee',
+          startsAt: b.startsAt,
+        },
+        true,
+        this.bookingLink(r.ticketCode),
       ),
     );
   }

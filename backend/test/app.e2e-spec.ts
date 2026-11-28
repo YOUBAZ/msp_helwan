@@ -3866,5 +3866,148 @@ describe('MSP Tech Club API (e2e)', () => {
         }
       });
     });
+
+    type BoardView = {
+      committees: { id: string; name: string }[];
+      bookings: {
+        id: string;
+        registrationId: string;
+        name: string;
+        email: string;
+        committeeId: string;
+        startsAt: string;
+        answers: Record<string, unknown>;
+        otherInterviews: { committee: string; startsAt: string }[];
+      }[];
+      needsMoving: string[];
+      notBooked?: { registrationId: string; name: string; email: string }[];
+    };
+    const board = async (id: string, t = president) =>
+      (
+        await http()
+          .get(EV(`/${id}/interviews`))
+          .set(bearer(t))
+          .expect(200)
+      ).body as BoardView;
+    const AI = (path: string) => `/api/admin/interviews${path}`;
+    let nobookReg = '';
+
+    describe('organiser and leaders', () => {
+      it('lets a leader see only their committee', async () => {
+        // Someone registered while booking was paused has no interview.
+        await saveSchedule(eventId, { ...baseSchedule(), open: false }).expect(
+          200,
+        );
+        await candidate(eventId, 'nobook@test.dev').expect(201);
+        await saveSchedule(eventId, baseSchedule()).expect(200);
+        const v = await board(eventId, leaderToken);
+        expect(v.committees.map((c) => c.id)).toEqual([backEndId]);
+        expect(v.bookings.length).toBeGreaterThan(0);
+        expect(v.bookings.every((b) => b.committeeId === backEndId)).toBe(true);
+        const c1 = v.bookings.find((b) => b.email === 'cand1@test.dev')!;
+        expect(c1.answers).toMatchObject({ faculty: 'CS' });
+        expect(c1.otherInterviews).toEqual([
+          { committee: 'DevOps & Cloud', startsAt: slot(2, 11) },
+        ]);
+        expect(v.notBooked).toBeUndefined();
+        const mine = (
+          await http().get(AI('/mine')).set(bearer(leaderToken)).expect(200)
+        ).body as {
+          events: { id: string; committees: { id: string }[] }[];
+          manage: boolean;
+        };
+        expect(mine.manage).toBe(false);
+        const ev = mine.events.find((e) => e.id === eventId)!;
+        expect(ev.committees.map((c) => c.id)).toEqual([backEndId]);
+      });
+
+      it('refuses people who lead nothing', async () => {
+        const nobody = await inviteAndJoin(president, 'nolead@test.dev', []);
+        await http()
+          .get(EV(`/${eventId}/interviews`))
+          .set(bearer(nobody))
+          .expect(403);
+        const mine = (
+          await http().get(AI('/mine')).set(bearer(nobody)).expect(200)
+        ).body as { events: unknown[] };
+        expect(mine.events).toEqual([]);
+      });
+
+      it('shows organisers everything, including who has not booked', async () => {
+        const v = await board(eventId);
+        expect(v.committees.map((c) => c.id)).toEqual(
+          expect.arrayContaining([backEndId, devOpsId]),
+        );
+        expect(v.bookings.some((b) => b.committeeId === devOpsId)).toBe(true);
+        const nb = v.notBooked!.find((n) => n.email === 'nobook@test.dev')!;
+        expect(nb).toBeDefined();
+        nobookReg = nb.registrationId;
+      });
+
+      it('lets organisers book, move and cancel', async () => {
+        const v = await board(eventId);
+        const cand3 = v.bookings.find((b) => b.email === 'cand3@test.dev')!;
+        // Into a slot blocked for DevOps: organisers may.
+        const moved = await http()
+          .put(AI(`/${cand3.id}`))
+          .set(bearer(president))
+          .send({ startsAt: slot(5) });
+        expect(moved.status).toBe(200);
+        expect(mailsTo('cand3@test.dev').at(-1)!.subject).toMatch(/moved/i);
+        // DevOps has one panel and cand1 is at slot(2, 11).
+        const full = await http()
+          .put(AI(`/${cand3.id}`))
+          .set(bearer(president))
+          .send({ startsAt: slot(2, 11) });
+        expect(full.status).toBe(409);
+        await http()
+          .post(EV(`/${eventId}/interviews`))
+          .set(bearer(president))
+          .send({
+            registrationId: nobookReg,
+            committeeId: backEndId,
+            startsAt: slot(4),
+          })
+          .expect(201);
+        expect(mailsTo('nobook@test.dev').at(-1)!.subject).toMatch(/booked/i);
+        await http()
+          .delete(AI(`/${cand3.id}`))
+          .set(bearer(president))
+          .expect(204);
+        expect(mailsTo('cand3@test.dev').at(-1)!.subject).toMatch(/cancelled/i);
+        await http()
+          .put(AI(`/${cand3.id}`))
+          .set(bearer(leaderToken))
+          .send({ startsAt: slot(0) })
+          .expect(403);
+      });
+
+      it('flags bookings a schedule change no longer fits', async () => {
+        await saveSchedule(eventId, {
+          ...baseSchedule(),
+          dayEnd: '10:40',
+        }).expect(200);
+        let v = await board(eventId);
+        const late = v.bookings.find((b) => b.startsAt === slot(3))!;
+        expect(v.needsMoving).toContain(late.id);
+        await saveSchedule(eventId, baseSchedule()).expect(200);
+        // Two Back End interviews in one slot, then only one panel.
+        const cand4 = (await board(eventId)).bookings.find(
+          (b) => b.email === 'cand4@test.dev' && b.committeeId === backEndId,
+        )!;
+        await http()
+          .put(AI(`/${cand4.id}`))
+          .set(bearer(president))
+          .send({ startsAt: slot(4) })
+          .expect(200);
+        await saveSchedule(eventId, { ...baseSchedule(), panels: {} }).expect(
+          200,
+        );
+        v = await board(eventId);
+        expect(v.needsMoving).toEqual([cand4.id]);
+        await saveSchedule(eventId, baseSchedule()).expect(200);
+        expect((await board(eventId)).needsMoving).toEqual([]);
+      });
+    });
   });
 });

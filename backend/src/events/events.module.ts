@@ -3,6 +3,8 @@ import { CommitteesModule } from '../committees/committees.module';
 import { MediaModule } from '../media/media.module';
 import {
   AdminInterviewScheduleController,
+  AdminInterviewsController,
+  InterviewCalendarsController,
   PublicInterviewsController,
   TicketInterviewsController,
 } from './interviews/interviews.controller';
@@ -26,7 +28,9 @@ import { RemindersController } from './reminders.controller';
     AdminEventsController,
     BoardRegistrationsController,
     RemindersController,
+    InterviewCalendarsController,
     AdminInterviewScheduleController,
+    AdminInterviewsController,
     PublicInterviewsController,
     TicketInterviewsController,
   ],
