@@ -331,3 +331,35 @@ export function notBookedEmail(
     text: `You're registered for ${e.title} but haven't booked an interview yet. Interviews start in two days.\n\nBook now: ${link}`,
   };
 }
+
+/** Re-sends the correct interview details (e.g. after a wrong email). */
+export function interviewCorrectionEmail(
+  p: Person,
+  e: { title: string; venue: string },
+  interview: { committee: string; startsAt: Date } | null,
+  link: string,
+): Mail {
+  const line = interview
+    ? `${interview.committee}, ${at(interview.startsAt)}`
+    : null;
+  return {
+    to: p.email,
+    subject: `Correction: your interview time — ${e.title}`,
+    html: layout({
+      heading: 'Your correct interview details',
+      paragraphs: [
+        `Hi ${first(p.name)}, our previous email showed the event's start time by mistake. Sorry for the confusion.`,
+        line
+          ? `<b>Your interview:</b> ${esc(line)}`
+          : "<b>Your interview:</b> you haven't booked one yet.",
+        `<b>Where:</b> ${esc(e.venue)}`,
+      ],
+      button: line
+        ? { label: 'Change or cancel your interview', url: link }
+        : { label: 'Book my interview', url: link },
+    }),
+    text: line
+      ? `Our previous email showed the event's start time by mistake. Sorry for the confusion.\n\nYour interview: ${line}\nWhere: ${e.venue}\n\nChange or cancel your interview: ${link}`
+      : `Our previous email showed the event's start time by mistake. Sorry for the confusion.\n\nYou haven't booked your interview yet. Book it here: ${link}\nWhere: ${e.venue}`,
+  };
+}

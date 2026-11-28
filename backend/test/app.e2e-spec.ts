@@ -4215,5 +4215,55 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(v.reason).toMatch(/registration is cancelled/);
       });
     });
+
+    describe('resending interview details', () => {
+      const resend = (body: object = {}, t = president) =>
+        http()
+          .post(EV(`/${eventId}/interviews/resend`))
+          .set(bearer(t))
+          .send(body);
+
+      it('emails every confirmed candidate their real interview time', async () => {
+        const confirmed = (
+          await idb()
+            .select()
+            .from(eventRegistrations)
+            .where(eq(eventRegistrations.eventId, eventId))
+        ).filter((r) => r.status === 'confirmed');
+        const before = outbox.length;
+        const res = await resend().expect(200);
+        expect(res.body).toEqual({
+          sent: confirmed.length,
+          failed: 0,
+          unsent: [],
+        });
+        expect(outbox.length - before).toBe(confirmed.length);
+        const c1 = mailsTo('cand1@test.dev').at(-1)!;
+        expect(c1.subject).toMatch(/^Correction: your interview time/);
+        expect(c1.text).toContain('Back End');
+        expect(c1.text).toContain(cairoTime(slot(1, 11)));
+        const c3 = mailsTo('cand3@test.dev').at(-1)!;
+        expect(c3.text).toMatch(/haven't booked/);
+        // Cancelled registrations get nothing.
+        expect(mailsTo('cand4@test.dev').at(-1)!.subject).not.toMatch(
+          /Correction/,
+        );
+      });
+
+      it('can resend to some candidates only', async () => {
+        const [r] = await idb()
+          .select()
+          .from(eventRegistrations)
+          .where(eq(eventRegistrations.email, 'cand2@test.dev'));
+        const before = outbox.length;
+        const res = await resend({ registrationIds: [r.id] }).expect(200);
+        expect((res.body as { sent: number }).sent).toBe(1);
+        expect(outbox.length - before).toBe(1);
+      });
+
+      it('requires interviews.manage', async () => {
+        await resend({}, leaderToken).expect(403);
+      });
+    });
   });
 });

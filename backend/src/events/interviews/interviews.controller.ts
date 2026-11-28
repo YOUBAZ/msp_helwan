@@ -17,6 +17,7 @@ import {
   AdminBookDto,
   BlockDto,
   HoldDto,
+  ResendDto,
   ScheduleDto,
   SlotTimeDto,
 } from './dto';
@@ -54,6 +55,12 @@ export class AdminInterviewScheduleController {
   @Post(':id/interviews')
   book(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AdminBookDto) {
     return this.interviews.adminBook(id, dto);
+  }
+
+  @Post(':id/interviews/resend')
+  @HttpCode(200)
+  resend(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ResendDto) {
+    return this.interviews.resendDetails(id, dto.registrationIds);
   }
 }
 

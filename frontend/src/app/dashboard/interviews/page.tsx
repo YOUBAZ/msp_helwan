@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, ChevronDown } from "lucide-react";
+import { Ban, ChevronDown, Send } from "lucide-react";
 import InterviewSchedule from "@/components/dashboard/InterviewSchedule";
 import { Badge, Button, Card, Empty, ErrorText, inputCls, labelCls, Modal, PageTitle } from "@/components/dashboard/ui";
 import { useAuth } from "@/lib/auth";
@@ -26,6 +26,7 @@ export default function InterviewsPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [moving, setMoving] = useState<Booking | null>(null);
+  const [resent, setResent] = useState<{ sent: number; failed: number; unsent: string[] } | null>(null);
 
   useEffect(() => {
     call<MyInterviews>("/admin/interviews/mine").then(
@@ -40,6 +41,7 @@ export default function InterviewsPage() {
   const load = useCallback(async () => {
     if (!eventId) return;
     setError("");
+    setResent(null);
     try {
       if (mine?.manage) {
         const a = await call<ScheduleAdmin>(`/admin/events/${eventId}/interview-schedule`);
@@ -63,6 +65,26 @@ export default function InterviewsPage() {
     try {
       await fn();
       await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Email confirmed candidates their current interview time (all, or the ones not reached last time). */
+  const resend = async (only?: string[]) => {
+    const who = only ? `the ${only.length} candidates not reached last time` : "every confirmed candidate";
+    if (!confirm(`Send ${who} an email with their correct interview time?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      setResent(
+        await call(`/admin/events/${eventId}/interviews/resend`, {
+          method: "POST",
+          body: JSON.stringify(only ? { registrationIds: only } : {}),
+        }),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -100,6 +122,40 @@ export default function InterviewsPage() {
 
       {mine.manage && admin && eventId && (
         <InterviewSchedule eventId={eventId} data={admin} onSaved={() => void load()} />
+      )}
+
+      {mine.manage && board && (
+        <Card className="p-5 mb-6 flex flex-wrap items-center gap-3">
+          <div className="flex-1 min-w-60">
+            <h3 className="font-black text-blue-900">Resend interview details</h3>
+            <p className="text-sm text-slate-600">
+              Emails every confirmed candidate their current interview time (or a link to book one). Use it after a
+              wrong email or a big schedule change.
+            </p>
+          </div>
+          <Button variant="ghost" disabled={busy} onClick={() => void resend()}>
+            <Send size={16} /> Send to all
+          </Button>
+          {resent && (
+            <p role="status" className="w-full text-sm font-bold text-slate-700">
+              Sent {resent.sent}.{resent.failed > 0 && ` ${resent.failed} failed.`}
+              {resent.unsent.length > 0 && (
+                <>
+                  {" "}
+                  {resent.unsent.length} not reached.{" "}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void resend(resent.unsent)}
+                    className="underline text-blue-900"
+                  >
+                    Send to them again
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+        </Card>
       )}
 
       {board &&

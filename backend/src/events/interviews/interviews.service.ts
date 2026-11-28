@@ -15,9 +15,11 @@ import { ConfigService } from '@nestjs/config';
 import { frontendUrl } from '../../common/frontend-url';
 import { DB, type Database } from '../../db/database';
 import { MailService } from '../../mail/mail.service';
+import { eachLimited } from '../../common/each-limited';
 import {
   interviewBookedEmail,
   interviewCancelledEmail,
+  interviewCorrectionEmail,
   interviewMovedEmail,
 } from '../emails';
 import { ticketUrl } from '../tickets';
@@ -1182,5 +1184,64 @@ export class InterviewsService {
     await this.db
       .delete(interviewHolds)
       .where(lt(interviewHolds.expiresAt, now));
+  }
+
+  // ---------- Re-send interview details (organisers) ----------
+
+  /**
+   * Email confirmed candidates their current interview (or a link to book
+   * one). Stops before `budgetMs` so the request never times out; whoever
+   * wasn't reached comes back in `unsent` so the organiser can send again.
+   */
+  async resendDetails(
+    eventId: string,
+    registrationIds?: string[],
+    budgetMs = 40_000,
+  ) {
+    const e = await this.event(eventId);
+    if (!isRecruitment(e)) {
+      throw new BadRequestException(
+        'Interview booking is only for events in the Recruitment category.',
+      );
+    }
+    let regs = await this.db
+      .select()
+      .from(eventRegistrations)
+      .where(
+        and(
+          eq(eventRegistrations.eventId, eventId),
+          eq(eventRegistrations.status, 'confirmed'),
+        ),
+      );
+    if (registrationIds) {
+      const only = new Set(registrationIds);
+      regs = regs.filter((r) => only.has(r.id));
+    }
+    const booked = await this.ofRegistrations(regs.map((r) => r.id));
+    const deadline = Date.now() + budgetMs;
+    let sent = 0;
+    let failed = 0;
+    const unsent: string[] = [];
+    await eachLimited(regs, 3, async (r) => {
+      if (Date.now() > deadline) {
+        unsent.push(r.id);
+        return;
+      }
+      const b = booked.get(r.id)?.[0];
+      const ok = await this.mail.send(
+        interviewCorrectionEmail(
+          r,
+          e,
+          b ? { committee: b.committee, startsAt: new Date(b.startsAt) } : null,
+          this.bookingLink(r.ticketCode),
+        ),
+      );
+      if (ok) sent++;
+      else {
+        failed++;
+        unsent.push(r.id);
+      }
+    });
+    return { sent, failed, unsent };
   }
 }

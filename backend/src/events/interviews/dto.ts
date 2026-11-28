@@ -79,3 +79,11 @@ export class AdminBookDto {
   @IsISO8601()
   startsAt!: string;
 }
+
+export class ResendDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2000)
+  @IsUUID('all', { each: true })
+  registrationIds?: string[];
+}
