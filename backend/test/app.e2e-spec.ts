@@ -3599,5 +3599,158 @@ describe('MSP Tech Club API (e2e)', () => {
         await hold(eventId, devOpsId, tokenA, slot(0, 13)).expect(400);
       });
     });
+
+    type Brief = { committeeId: string; committee: string; startsAt: string };
+    type RegResult = {
+      ticketCode: string;
+      status: string;
+      interviews?: {
+        booked: Brief[];
+        lost: { committeeId: string; startsAt: string; reason: string }[];
+      };
+    };
+    const candidate = (
+      id: string,
+      email: string,
+      interviews?: { committeeId: string; startsAt: string }[],
+      holdToken?: string,
+    ) =>
+      http()
+        .post(`/api/events/${id}/register`)
+        .send({
+          name: 'Candidate Person',
+          email,
+          answers: { phone: '+20 100', faculty: 'CS', year: '2' },
+          website: '',
+          ...(interviews ? { interviews } : {}),
+          ...(holdToken ? { holdToken } : {}),
+        });
+    const mailsTo = (to: string) => outbox.filter((m) => m.to === to);
+    let cand1Code = '';
+
+    describe('registering with interviews', () => {
+      it('registers and books in one step, with one email', async () => {
+        const res = await candidate(
+          eventId,
+          'cand1@test.dev',
+          [
+            { committeeId: backEndId, startsAt: slot(0) },
+            { committeeId: devOpsId, startsAt: slot(1) },
+          ],
+          tokenA,
+        ).expect(201);
+        const body = res.body as RegResult;
+        cand1Code = body.ticketCode;
+        expect(body.status).toBe('confirmed');
+        expect(body.interviews!.lost).toEqual([]);
+        expect(
+          body.interviews!.booked.map((b) => [b.committeeId, b.startsAt]),
+        ).toEqual([
+          [backEndId, slot(0)],
+          [devOpsId, slot(1)],
+        ]);
+        const mails = mailsTo('cand1@test.dev');
+        expect(mails).toHaveLength(1);
+        expect(mails[0].html).toContain('Back End');
+        expect(mails[0].html).toMatch(/DevOps &(amp|#38);/);
+        expect(mails[0].html).toContain(`/tickets/${cand1Code}/interviews`);
+      });
+
+      it('needs at least one interview while booking is open', async () => {
+        const res = await candidate(eventId, 'nopick@test.dev', []);
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toMatch(
+          /Pick at least one committee and a time/,
+        );
+        expect((await candidate(eventId, 'nopick@test.dev')).status).toBe(400);
+      });
+
+      it('keeps the registration when one pick was lost', async () => {
+        await hold(eventId, devOpsId, tokenB, slot(2)).expect(200);
+        const res = await candidate(
+          eventId,
+          'cand2@test.dev',
+          [
+            { committeeId: devOpsId, startsAt: slot(2) },
+            { committeeId: backEndId, startsAt: slot(3) },
+          ],
+          tokenC,
+        ).expect(201);
+        const body = res.body as RegResult;
+        expect(body.interviews!.lost).toEqual([
+          { committeeId: devOpsId, startsAt: slot(2), reason: 'taken' },
+        ]);
+        expect(body.interviews!.booked.map((b) => b.committeeId)).toEqual([
+          backEndId,
+        ]);
+        // The browser holding the place still gets it.
+        const held = await candidate(
+          eventId,
+          'cand3@test.dev',
+          [{ committeeId: devOpsId, startsAt: slot(2) }],
+          tokenB,
+        ).expect(201);
+        expect((held.body as RegResult).interviews!.booked).toHaveLength(1);
+      });
+
+      it('refuses two interviews at the same time', async () => {
+        const res = await candidate(eventId, 'cand4@test.dev', [
+          { committeeId: backEndId, startsAt: slot(0, 11) },
+          { committeeId: devOpsId, startsAt: slot(0, 11) },
+        ]).expect(201);
+        const body = res.body as RegResult;
+        expect(body.interviews!.booked.map((b) => b.committeeId)).toEqual([
+          backEndId,
+        ]);
+        expect(body.interviews!.lost).toEqual([
+          { committeeId: devOpsId, startsAt: slot(0, 11), reason: 'invalid' },
+        ]);
+      });
+
+      it('books nothing for someone going on the waiting list', async () => {
+        const full = await recruitmentEvent(10, 10);
+        await http()
+          .patch(EV(`/${full}`))
+          .set(bearer(president))
+          .send({ capacity: 1 })
+          .expect(200);
+        await saveSchedule(full, {
+          ...baseSchedule(),
+          days: [dayIn(10)],
+        }).expect(200);
+        await candidate(full, 'seat@test.dev', [
+          { committeeId: backEndId, startsAt: slot(0) },
+        ]).expect(201);
+        const res = await candidate(full, 'late@test.dev', [
+          { committeeId: backEndId, startsAt: slot(1) },
+        ]).expect(201);
+        const body = res.body as RegResult;
+        expect(body.status).toBe('waitlisted');
+        expect(body.interviews).toBeUndefined();
+      });
+
+      it('ignores interviews for other events', async () => {
+        const ws = (
+          await http()
+            .post(EV())
+            .set(bearer(president))
+            .send({
+              title: 'Plain workshop',
+              category: 'Workshop',
+              startsAt: cairoLocalToUtc(dayIn(10), '09:00').toISOString(),
+            })
+            .expect(201)
+        ).body as { id: string };
+        await http()
+          .patch(EV(`/${ws.id}`))
+          .set(bearer(president))
+          .send({ published: true, venue: 'Hall B' })
+          .expect(200);
+        const res = await candidate(ws.id, 'plain@test.dev', [
+          { committeeId: backEndId, startsAt: slot(0) },
+        ]).expect(201);
+        expect((res.body as RegResult).interviews).toBeUndefined();
+      });
+    });
   });
 });

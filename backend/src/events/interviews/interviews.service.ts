@@ -14,6 +14,7 @@ import { DB, type Database } from '../../db/database';
 import type { Tx } from '../../db/reorder';
 import { lockEvent } from '../lock';
 import {
+  eventRegistrations,
   events,
   interviewBlocks,
   interviewBookings,
@@ -41,6 +42,21 @@ type Conn = Tx | Database;
 export type Taken = Map<string, Map<number, number>>;
 
 type EventRow = typeof events.$inferSelect;
+type Registration = typeof eventRegistrations.$inferSelect;
+
+/** A booked interview, as shown in emails and lists. */
+export type BookingBrief = {
+  committeeId: string;
+  committee: string;
+  startsAt: string;
+};
+export type LostPick = {
+  committeeId: string;
+  startsAt: string;
+  reason: 'taken' | 'invalid';
+};
+/** What booking needs, read before a transaction (see hold()). */
+export type BookingPlan = { row: ScheduleRow; list: Committee[] };
 type SeasonRow = typeof seasons.$inferSelect;
 export type ScheduleRow = typeof interviewSchedules.$inferSelect;
 
@@ -482,5 +498,83 @@ export class InterviewsService {
           eq(interviewHolds.token, token),
         ),
       );
+  }
+
+  // ---------- Booking at registration ----------
+
+  /** The schedule and committees when booking is open for this event, else null. */
+  async plan(e: EventRow): Promise<BookingPlan | null> {
+    const row = await this.scheduleRow(e.id);
+    const list = row ? await this.committeesOf(row.seasonId) : [];
+    if (this.unavailable(e, row, list) || !row) return null;
+    return { row, list };
+  }
+
+  async releaseToken(conn: Conn, eventId: string, token?: string) {
+    if (!token) return;
+    await conn
+      .delete(interviewHolds)
+      .where(
+        and(
+          eq(interviewHolds.eventId, eventId),
+          eq(interviewHolds.token, token),
+        ),
+      );
+  }
+
+  /**
+   * Book each pick on its own: a place this browser holds always works, any
+   * other place works while it's free. Lost picks never undo the others.
+   */
+  async bookPicks(
+    tx: Tx,
+    plan: BookingPlan,
+    r: Registration,
+    picks: { committeeId: string; startsAt: string }[],
+    token: string | undefined,
+    now: Date,
+  ): Promise<{ booked: BookingBrief[]; lost: LostPick[] }> {
+    const { row, list } = plan;
+    const names = new Map(list.map((c) => [c.id, c.name]));
+    const taken = await this.taken(tx, row.eventId, now, token);
+    const booked: BookingBrief[] = [];
+    const lost: LostPick[] = [];
+    const times = new Set<number>();
+    const seen = new Set<string>();
+    for (const p of picks) {
+      const at = new Date(p.startsAt);
+      const startsAt = at.toISOString();
+      const ok =
+        names.has(p.committeeId) &&
+        !seen.has(p.committeeId) &&
+        !times.has(at.getTime()) &&
+        (await this.bookableTime(tx, row, p.committeeId, at, now));
+      seen.add(p.committeeId);
+      if (!ok) {
+        lost.push({ committeeId: p.committeeId, startsAt, reason: 'invalid' });
+        continue;
+      }
+      const used = taken.get(p.committeeId) ?? new Map<number, number>();
+      if ((used.get(at.getTime()) ?? 0) >= panelsFor(row, p.committeeId)) {
+        lost.push({ committeeId: p.committeeId, startsAt, reason: 'taken' });
+        continue;
+      }
+      await tx.insert(interviewBookings).values({
+        eventId: row.eventId,
+        registrationId: r.id,
+        committeeId: p.committeeId,
+        startsAt: at,
+      });
+      used.set(at.getTime(), (used.get(at.getTime()) ?? 0) + 1);
+      taken.set(p.committeeId, used);
+      times.add(at.getTime());
+      booked.push({
+        committeeId: p.committeeId,
+        committee: names.get(p.committeeId)!,
+        startsAt,
+      });
+    }
+    await this.releaseToken(tx, row.eventId, token);
+    return { booked, lost };
   }
 }

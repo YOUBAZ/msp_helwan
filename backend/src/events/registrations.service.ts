@@ -24,7 +24,13 @@ import {
   waitlistedEmail,
 } from './emails';
 import { EventsService } from './events.service';
+import { isRecruitment } from './interviews/slots';
 import { lockEvent } from './lock';
+import {
+  type BookingBrief,
+  InterviewsService,
+  type LostPick,
+} from './interviews/interviews.service';
 import {
   type EventRow,
   NO_COUNTS,
@@ -52,6 +58,8 @@ export type RegisterInput = {
   name: string;
   email: string;
   answers: unknown;
+  interviews?: { committeeId: string; startsAt: string }[];
+  holdToken?: string;
 };
 
 /** Deleted questions that still have answers, for the list and CSV. */
@@ -77,6 +85,7 @@ export class RegistrationsService {
     private readonly events: EventsService,
     private readonly mail: MailService,
     private readonly points: PointsService,
+    private readonly interviews: InterviewsService,
     config: ConfigService,
   ) {
     this.site = frontendUrl(config);
@@ -84,6 +93,11 @@ export class RegistrationsService {
 
   link(code: string) {
     return ticketUrl(this.site, code);
+  }
+
+  /** The candidate's page for booking and changing interviews. */
+  bookingLink(code: string) {
+    return `${this.link(code)}/interviews`;
   }
 
   // ---------- Helpers ----------
@@ -156,11 +170,20 @@ export class RegistrationsService {
   }
 
   /** Email tickets (or waiting-list notices); never throws. */
-  async sendTicket(r: Registration, e: EventRow, promoted = false) {
+  async sendTicket(
+    r: Registration,
+    e: EventRow,
+    promoted = false,
+    interviews?: BookingBrief[],
+  ) {
     const link = this.link(r.ticketCode);
     if (r.status === 'confirmed') {
+      const recruitment = isRecruitment(e);
       await this.mail.send(
-        ticketEmail(r, e, link, await qrPng(link), promoted),
+        ticketEmail(r, e, link, await qrPng(link), promoted, {
+          interviews: recruitment ? interviews : undefined,
+          bookingLink: recruitment ? this.bookingLink(r.ticketCode) : undefined,
+        }),
       );
     } else if (r.status === 'waitlisted') {
       await this.mail.send(
@@ -177,6 +200,10 @@ export class RegistrationsService {
     let existing: Registration | undefined;
     let created: Registration | undefined;
     let event!: EventRow;
+    let result: { booked: BookingBrief[]; lost: LostPick[] } | undefined;
+    // Read before the transaction (one PGlite connection: see InterviewsService).
+    const plan = await this.interviews.plan(await this.events.row(eventId));
+    const picks = input.interviews ?? [];
     try {
       await this.db.transaction(async (tx) => {
         event = await this.lockEvent(tx, eventId);
@@ -205,6 +232,11 @@ export class RegistrationsService {
           );
         }
         const status = state === 'open' ? 'confirmed' : 'waitlisted';
+        if (plan && status === 'confirmed' && picks.length === 0) {
+          throw new BadRequestException(
+            'Pick at least one committee and a time.',
+          );
+        }
         [created] = await tx
           .insert(eventRegistrations)
           .values({
@@ -217,6 +249,18 @@ export class RegistrationsService {
             confirmedAt: status === 'confirmed' ? now : null,
           })
           .returning();
+        if (plan && status === 'confirmed') {
+          result = await this.interviews.bookPicks(
+            tx,
+            plan,
+            created,
+            picks,
+            input.holdToken,
+            now,
+          );
+        } else if (plan) {
+          await this.interviews.releaseToken(tx, eventId, input.holdToken);
+        }
       });
     } catch (err) {
       throw uniqueViolation(err, DUPLICATE);
@@ -225,8 +269,12 @@ export class RegistrationsService {
       await this.sendTicket(existing, event);
       throw new ConflictException(DUPLICATE);
     }
-    await this.sendTicket(created!, event);
-    return { ticketCode: created!.ticketCode, status: created!.status };
+    await this.sendTicket(created!, event, false, result?.booked);
+    return {
+      ticketCode: created!.ticketCode,
+      status: created!.status,
+      ...(result ? { interviews: result } : {}),
+    };
   }
 
   private async byCode(code: string) {

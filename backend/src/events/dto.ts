@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsDefined,
   IsObject,
@@ -12,8 +12,10 @@ import {
   IsString,
   IsUUID,
   Length,
+  Matches,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -118,6 +120,14 @@ export class UpdateEventDto {
   notifyChanges?: boolean;
 }
 
+export class InterviewPickDto {
+  @IsUUID()
+  committeeId!: string;
+
+  @IsISO8601()
+  startsAt!: string;
+}
+
 export class RegisterDto {
   @Transform(trim)
   @IsString()
@@ -134,6 +144,19 @@ export class RegisterDto {
   /** Answers to the event's form, checked against it by the service. */
   @IsObject({ message: 'Please fill in the form.' })
   answers!: Record<string, unknown>;
+
+  /** Recruitment events: the interviews picked on the registration page. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => InterviewPickDto)
+  interviews?: InterviewPickDto[];
+
+  /** The browser's hold token, so its held places are booked first. */
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9_-]{32,64}$/, { message: 'Invalid hold token.' })
+  holdToken?: string;
 
   /** Hidden field: real people leave it empty. */
   @IsOptional()
