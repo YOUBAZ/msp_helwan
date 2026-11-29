@@ -19,11 +19,17 @@ export const metadata: Metadata = {
   },
 };
 
+/** Runs before first paint so a dark page never flashes white. */
+const THEME_SCRIPT = `(function(){try{var c=localStorage.getItem('msp_theme');var d=c==='dark'||(c!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light'}catch(e){}})()`;
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="antialiased">
         <div className="min-h-screen flex flex-col">
           <Header />

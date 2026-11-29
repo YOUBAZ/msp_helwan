@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { navLinks, site } from "@/data/site";
+import ThemeToggle from "./ThemeToggle";
 import { readToken } from "@/lib/auth";
 
 export default function Header() {
@@ -73,6 +74,7 @@ export default function Header() {
           </nav>
 
           <div className="hidden lg:flex items-center gap-3">
+            <ThemeToggle />
             <Link
               href={signedIn ? "/dashboard" : "/login"}
               className="px-5 py-2 text-sm font-black text-blue-900 uppercase tracking-widest hover:text-orange-600 transition-colors"
@@ -81,6 +83,7 @@ export default function Header() {
             </Link>
           </div>
 
+          <ThemeToggle className="lg:hidden ml-auto mr-2" />
           <button
             aria-label={isMenuOpen ? "Close menu" : "Open menu"}
             className="lg:hidden p-2 rounded-xl bg-slate-100 text-blue-900 hover:bg-blue-900 hover:text-white transition-all"

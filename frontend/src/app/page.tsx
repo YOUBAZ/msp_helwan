@@ -18,7 +18,7 @@ export default function HomePage() {
   return (
     <>
       {/* Hero */}
-      <section className="relative min-h-[90vh] flex items-center text-white overflow-hidden">
+      <section className="keep-dark relative min-h-[90vh] flex items-center text-white overflow-hidden">
         {/* The hero is the LCP element. As a CSS background it was discovered late,
             never prioritised and always full size; next/image fixes all three. */}
         <Image

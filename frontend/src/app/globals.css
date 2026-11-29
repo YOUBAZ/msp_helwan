@@ -6,3 +6,106 @@ body {
   background: #fff;
   color: #0f172a;
 }
+
+/* ------------------------------------------------------------------------
+   Dark theme
+   <html data-theme="dark"> is set before first paint by the script in the
+   root layout (from the saved choice, else the system setting).
+
+   The site is written with light-theme Tailwind classes, so instead of
+   adding dark: variants to every component, the dark theme:
+   1. flips the slate (neutral) scale, so light surfaces become dark and dark
+      text becomes light, including hover/border/placeholder variants;
+   2. turns light tints (blue/orange/red/green 50–200) into dark tints;
+   3. re-colours the few text classes that are dark-on-light (navy headings,
+      700–900 text on tints);
+   4. leaves "dark islands" — parts that were already dark (footer, sidebar,
+      committee cards, login card, image hero) — exactly as they were.
+   ------------------------------------------------------------------------ */
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* 1. neutrals, flipped */
+  --color-slate-50: #0b1120;
+  --color-slate-100: #1a2436;
+  --color-slate-200: #263249;
+  --color-slate-300: #364560;
+  --color-slate-400: #73839c;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #a9b6c8;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+  --color-slate-950: #f8fafc;
+
+  /* 2. light tints → dark tints */
+  --color-blue-50: #112347;
+  --color-blue-100: #16305f;
+  --color-orange-50: #2b1609;
+  --color-orange-100: #3d1f0b;
+  --color-orange-200: #5c2e10;
+  --color-red-50: #2c1013;
+  --color-red-100: #3e1519;
+  --color-red-200: #5e1e24;
+  --color-green-50: #0b2618;
+  --color-green-100: #0f3420;
+  --color-green-200: #165a33;
+
+  /* surfaces */
+  --surface: #111a2e;
+}
+
+html[data-theme="dark"] body {
+  background: #0b1120;
+  color: #e2e8f0;
+}
+
+/* White surfaces (cards, sections, inputs). */
+html[data-theme="dark"] :is(.bg-white, .hover\:bg-white:hover) {
+  background-color: var(--surface);
+}
+/* Frosted white bars (the sticky header, image badges). */
+html[data-theme="dark"] :is(.bg-white\/80, .bg-white\/90) {
+  background-color: rgb(17 26 46 / 0.85);
+}
+html[data-theme="dark"] .border-white {
+  border-color: #263249;
+}
+
+/* 3. dark-on-light text */
+html[data-theme="dark"] :is(.text-blue-900, .hover\:text-blue-900:hover, .group-hover\:text-blue-900) {
+  color: #93c5fd;
+}
+html[data-theme="dark"] :is(.text-blue-700, .text-blue-800, .hover\:text-blue-700:hover) {
+  color: #bfdbfe;
+}
+html[data-theme="dark"] :is(.text-orange-700, .text-orange-800, .text-orange-900) {
+  color: #fdba74;
+}
+html[data-theme="dark"] :is(.text-red-600, .text-red-700, .hover\:text-red-600:hover) {
+  color: #f87171;
+}
+html[data-theme="dark"] :is(.text-green-600, .text-green-700, .text-green-800) {
+  color: #4ade80;
+}
+
+/* 4. dark islands keep the original palette (and so their original look) */
+html[data-theme="dark"]
+  :is(.bg-\[\#0f172a\], .bg-slate-800, .bg-slate-900, .bg-black, .bg-blue-900, .bg-blue-950, .keep-dark) {
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+}
+/* Overlays behind dialogs stay dark. */
+html[data-theme="dark"] :is(.bg-slate-950\/70, .bg-slate-950\/95) {
+  background-color: rgb(2 6 23 / 0.8);
+}
