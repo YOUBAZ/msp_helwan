@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   },
   description:
     "MSP Tech Club at Capital University. A community dedicated to empowering students through technology, innovation, and leadership.",
-  icons: { icon: "/images/logo.jpeg" },
+  icons: { icon: "/images/logo.png", apple: "/images/logo.png" },
   openGraph: {
     title: "MSP Tech Club - Capital University",
     description:

@@ -39,7 +39,7 @@ export default function Header() {
           <Link href="/" className="flex items-center gap-3 cursor-pointer group">
             <div className="relative">
               <Image
-                src="/images/logo.jpeg"
+                src="/images/logo.png"
                 width={40}
                 height={40}
                 alt={`${site.fullName} logo`}

@@ -14,7 +14,7 @@ export const site = {
     facebook: "https://www.facebook.com/share/1F1zVsPefM/",
     instagram: "https://www.instagram.com/msptechclub?igsh=MTExMGFwendoMms3Mw==",
     linkedin:
-      "https://www.linkedin.com/in/msp-tech-club-helwan-university-336b22156",
+      "https://www.linkedin.com/company/msp-tech-club-capital-university/",
   },
 };
 

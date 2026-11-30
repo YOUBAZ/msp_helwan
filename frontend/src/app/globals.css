@@ -74,7 +74,7 @@ html[data-theme="dark"] .border-white {
 }
 
 /* 3. dark-on-light text */
-html[data-theme="dark"] :is(.text-blue-900, .hover\:text-blue-900:hover, .group-hover\:text-blue-900) {
+html[data-theme="dark"] :is(.text-blue-900, .hover\:text-blue-900:hover, .group:hover .group-hover\:text-blue-900) {
   color: #93c5fd;
 }
 html[data-theme="dark"] :is(.text-blue-700, .text-blue-800, .hover\:text-blue-700:hover) {
@@ -88,6 +88,11 @@ html[data-theme="dark"] :is(.text-red-600, .text-red-700, .hover\:text-red-600:h
 }
 html[data-theme="dark"] :is(.text-green-600, .text-green-700, .text-green-800) {
   color: #4ade80;
+}
+
+/* Light text on navy panels (e.g. the "Next event" card) stays light. */
+html[data-theme="dark"] .text-blue-100 {
+  color: #dbeafe;
 }
 
 /* 4. dark islands keep the original palette (and so their original look) */
