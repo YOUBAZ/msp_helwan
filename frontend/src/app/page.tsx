@@ -114,7 +114,7 @@ export default function HomePage() {
       {/* Contact */}
       <section id="contact" className="py-24 bg-white">
         <div className="container mx-auto px-6">
-          <div className="max-w-5xl mx-auto bg-blue-50 rounded-[3rem] overflow-hidden shadow-2xl flex flex-col md:flex-row">
+          <div className="max-w-5xl mx-auto bg-blue-50 rounded-[3rem] overflow-hidden shadow-2xl border-2 border-slate-200 flex flex-col md:flex-row">
             <div className="md:w-1/3 bg-blue-900 p-12 text-white flex flex-col justify-between">
               <div>
                 <h3 className="text-3xl font-black mb-8 uppercase tracking-tighter">
