@@ -98,3 +98,38 @@ export function contactNotificationEmail(p: {
     text: `New message from ${p.name} <${p.email}>:\n\n${p.message}\n\nReply to this email to answer them directly.\nInbox: ${p.dashboardUrl}`,
   };
 }
+
+export function calendarEventEmail(p: {
+  to: string;
+  name: string;
+  action: 'created' | 'updated';
+  title: string;
+  audienceLabel: string;
+  when: string;
+  location?: string;
+  description?: string;
+  actorName: string;
+  dashboardUrl: string;
+}): Mail {
+  const verb =
+    p.action === 'created' ? 'New calendar event' : 'Calendar event updated';
+  const lines = [
+    `Hi ${esc(p.name.split(' ')[0])}, <b>${esc(p.actorName)}</b> ${p.action === 'created' ? 'scheduled a new event' : 'updated an event'} for <b>${esc(p.audienceLabel)}</b>.`,
+    `<b>Event:</b> ${esc(p.title)}<br><b>When:</b> ${esc(p.when)}${p.location ? `<br><b>Location:</b> ${esc(p.location)}` : ''}`,
+  ];
+  if (p.description) {
+    lines.push(
+      `<span style="white-space:pre-wrap">${esc(p.description)}</span>`,
+    );
+  }
+  return {
+    to: p.to,
+    subject: `${verb}: ${p.title}`,
+    html: layout({
+      heading: verb,
+      paragraphs: lines,
+      button: { label: 'Open Board Calendar', url: p.dashboardUrl },
+    }),
+    text: `${verb}: ${p.title}\nAudience: ${p.audienceLabel}\nWhen: ${p.when}${p.location ? `\nLocation: ${p.location}` : ''}${p.description ? `\n\n${p.description}` : ''}\n\nOpen calendar: ${p.dashboardUrl}`,
+  };
+}

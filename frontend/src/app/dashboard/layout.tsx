@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Calendar,
   CalendarClock,
   CalendarDays,
   Compass,
@@ -31,6 +32,8 @@ type NavItem = {
   anyPerm?: string[];
   /** Shown to interview organisers and committee leaders with a calendar. */
   interviews?: true;
+  /** Shown to President, High Board, Board, and calendar.manage holders. */
+  calendar?: true;
 };
 
 const NAV: NavItem[] = [
@@ -42,6 +45,7 @@ const NAV: NavItem[] = [
   { href: "/dashboard/roles", label: "Roles", Icon: ShieldCheck },
   { href: "/dashboard/hierarchy", label: "Team Hierarchy", Icon: Network, perm: "seasons.manage" },
   { href: "/dashboard/committees", label: "Committees", Icon: Layers, perm: "committees.manage" },
+  { href: "/dashboard/calendar", label: "Calendar", Icon: Calendar, calendar: true },
   { href: "/dashboard/interviews", label: "Interviews", Icon: CalendarClock, interviews: true },
   { href: "/dashboard/path-test", label: "Path Test", Icon: Compass, perm: "pathtest.manage" },
   {
@@ -67,12 +71,17 @@ function Shell({ children }: { children: React.ReactNode }) {
       () => {},
     );
   }, [call, manager]);
+  const canViewCalendar =
+    can("calendar.manage") ||
+    me.roles.some((r) => r.name === "High Board" || r.name === "Board");
   const items = NAV.filter((n: NavItem) =>
-    n.interviews
-      ? manager || leads
-      : n.anyPerm
-        ? n.anyPerm.some((p) => can(p))
-        : !n.perm || can(n.perm),
+    n.calendar
+      ? canViewCalendar
+      : n.interviews
+        ? manager || leads
+        : n.anyPerm
+          ? n.anyPerm.some((p) => can(p))
+          : !n.perm || can(n.perm),
   );
 
   return (

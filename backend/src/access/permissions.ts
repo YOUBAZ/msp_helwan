@@ -49,6 +49,12 @@ export const PERMISSIONS = [
     label: 'Set up interview schedules and manage every interview booking',
   },
   {
+    key: 'calendar.manage',
+    group: 'Calendar',
+    label:
+      'Create, edit and delete Board & High Board calendar events and view all audiences',
+  },
+  {
     key: 'media.manage',
     group: 'Media',
     label: 'Manage the Media page (albums, photos and videos)',

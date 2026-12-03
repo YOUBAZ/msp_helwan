@@ -624,4 +624,25 @@ CREATE UNIQUE INDEX interview_holds_one_per_committee ON interview_holds (event_
 ALTER TABLE event_registrations ADD COLUMN interview_nudge_sent_at timestamptz;
 `,
   },
+  {
+    id: '013_board_calendar',
+    sql: `
+CREATE TABLE board_calendar_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  audience text NOT NULL CHECK (audience IN ('high_board', 'board', 'both')),
+  category text NOT NULL DEFAULT 'meeting' CHECK (category IN ('meeting', 'event', 'deadline', 'other')),
+  color text NOT NULL DEFAULT 'blue',
+  location text NOT NULL DEFAULT '',
+  all_day boolean NOT NULL DEFAULT false,
+  starts_at timestamptz NOT NULL,
+  ends_at timestamptz NOT NULL,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX board_calendar_events_range_idx ON board_calendar_events (starts_at, ends_at);
+`,
+  },
 ];

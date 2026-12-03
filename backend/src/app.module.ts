@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessModule } from './access/access.module';
+import { CalendarModule } from './calendar/calendar.module';
 import { ContactModule } from './contact/contact.module';
 import { DbModule } from './db/db.module';
 import { CommitteesModule } from './committees/committees.module';
@@ -36,6 +37,7 @@ import { PointsModule } from './points/points.module';
     CommitteesModule,
     PointsModule,
     PathTestModule,
+    CalendarModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -457,3 +457,24 @@ export const interviewHolds = pgTable('interview_holds', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });
+
+/** Board & High Board internal calendar events. */
+export const boardCalendarEvents = pgTable('board_calendar_events', {
+  id: id(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  audience: text('audience').notNull(), // 'high_board' | 'board' | 'both'
+  category: text('category').notNull().default('meeting'),
+  color: text('color').notNull().default('blue'),
+  location: text('location').notNull().default(''),
+  allDay: boolean('all_day').notNull().default(false),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  createdBy: uuid('created_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
