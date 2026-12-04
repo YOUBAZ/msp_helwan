@@ -31,7 +31,7 @@ Accounts are **invite-only**. The very first President comes from `BOARD_ACCOUNT
 
 ```bash
 cd backend
-npm run hash-password -- "a-strong-password"
+npm run hash-password        # asks for the password (hidden) and prints its hash
 # in .env:  BOARD_ACCOUNTS=you@example.com:<hash>
 ```
 
