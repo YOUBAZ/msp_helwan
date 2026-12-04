@@ -17,6 +17,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { CaptchaService } from '../captcha/captcha.service';
 import { Auth, Me } from './auth.guard';
 import { AuthService } from './auth.service';
 import type { CurrentUser } from './current-user';
@@ -40,6 +41,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly tokens: TokensService,
     private readonly profiles: ProfileService,
+    private readonly captcha: CaptchaService,
   ) {}
 
   @Post('auth/login')
@@ -121,6 +123,7 @@ export class AuthController {
         'Password reset by email is not available yet. Ask a board member for a reset link.',
       );
     }
+    await this.captcha.assert(dto.captchaToken);
     await this.tokens.requestReset(dto.email);
     return {
       message:

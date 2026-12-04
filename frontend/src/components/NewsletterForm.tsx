@@ -3,19 +3,26 @@
 import { FormEvent, useState } from "react";
 import { Send } from "lucide-react";
 import { api } from "@/lib/api";
+import { CAPTCHA_WAIT, useCaptcha } from "./Captcha";
 
 export default function NewsletterForm() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const [message, setMessage] = useState("");
+  const captcha = useCaptcha("dark");
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!captcha.ready) {
+      setStatus("error");
+      setMessage(CAPTCHA_WAIT);
+      return;
+    }
     setStatus("loading");
     try {
       const res = await api<{ message: string }>("/newsletter", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, captchaToken: captcha.token }),
       });
       setStatus("ok");
       setMessage(res.message);
@@ -24,6 +31,7 @@ export default function NewsletterForm() {
       setStatus("error");
       setMessage((err as Error).message);
     }
+    captcha.reset();
   }
 
   return (
@@ -47,6 +55,7 @@ export default function NewsletterForm() {
           <Send size={18} />
         </button>
       </form>
+      {captcha.widget && <div className="mt-3">{captcha.widget}</div>}
       {message && (
         <p
           role="status"

@@ -13,6 +13,8 @@ import {
   MinLength,
 } from 'class-validator';
 
+import { WithCaptchaDto } from '../captcha/captcha.dto';
+
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
@@ -165,7 +167,7 @@ export class SetMembersDto {
   userIds!: string[];
 }
 
-export class ForgotPasswordDto {
+export class ForgotPasswordDto extends WithCaptchaDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )

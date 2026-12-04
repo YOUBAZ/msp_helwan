@@ -29,7 +29,8 @@ export class ContactService {
     this.dashboardUrl = `${site}/dashboard/inbox`;
   }
 
-  async create(dto: CreateContactDto) {
+  async create({ name, email, message }: CreateContactDto) {
+    const dto = { name, email, message };
     const [record] = await this.db
       .insert(contactMessages)
       .values(dto)

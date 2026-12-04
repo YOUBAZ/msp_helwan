@@ -1,4 +1,8 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { hashSync } from 'bcryptjs';
@@ -8,6 +12,8 @@ import { AppModule } from '../src/app.module';
 import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
+import { CaptchaService } from '../src/captcha/captcha.service';
+import { MAX_RESET_EMAILS_PER_HOUR } from '../src/access/tokens.service';
 import { DbThrottlerStorage } from '../src/rate-limit/db-throttler.storage';
 import { RateLimitService } from '../src/rate-limit/rate-limit.service';
 import { failedLoginKey, MAX_FAILED_LOGINS } from '../src/access/auth.service';
@@ -162,6 +168,39 @@ describe('MSP Tech Club API (e2e)', () => {
       expect(m.html).not.toContain('<script>');
       expect(m.html).toContain('&#60;b&#62;club');
       expect(m.text).toContain('Hello <b>club</b>');
+    });
+
+    it('asks the human check before the public forms act', async () => {
+      const check = jest
+        .spyOn(app.get(CaptchaService), 'assert')
+        .mockRejectedValue(new BadRequestException('not human'));
+      const before = outbox.length;
+      await http()
+        .post('/api/contact')
+        .send({
+          name: 'Robot',
+          email: 'robot@example.com',
+          message: 'Buy now!!',
+          captchaToken: 'tok',
+        })
+        .expect(400);
+      await http()
+        .post('/api/newsletter')
+        .send({ email: 'robot@example.com', captchaToken: 'tok' })
+        .expect(400);
+      await http()
+        .post('/api/auth/forgot-password')
+        .send({ email: 'boss@test.dev', captchaToken: 'tok' })
+        .expect(400);
+      expect(check).toHaveBeenCalledTimes(3);
+      expect(check).toHaveBeenCalledWith('tok');
+      expect(outbox.length).toBe(before);
+      check.mockRestore();
+      const inbox = await http()
+        .get('/api/admin/messages')
+        .set(bearer(president))
+        .expect(200);
+      expect(JSON.stringify(inbox.body)).not.toContain('Buy now!!');
     });
 
     it('dedupes newsletter sign-ups', async () => {
@@ -538,6 +577,25 @@ describe('MSP Tech Club API (e2e)', () => {
         .send({ password: 'forgot-flow-pass' })
         .expect(200);
       board = await login('board@test.dev', 'forgot-flow-pass');
+    });
+
+    it('limits reset emails per inbox, with the same reply', async () => {
+      const ask = () =>
+        http()
+          .post('/api/auth/forgot-password')
+          .send({ email: 'board@test.dev' })
+          .expect(200);
+      const sent = () =>
+        outbox.filter(
+          (m) => m.to === 'board@test.dev' && /Reset/.test(m.subject),
+        ).length;
+      const before = sent(); // one was asked for in the test above
+      const replies: string[] = [];
+      for (let i = 0; i < MAX_RESET_EMAILS_PER_HOUR + 2; i++) {
+        replies.push(((await ask()).body as { message: string }).message);
+      }
+      expect(sent()).toBe(before + MAX_RESET_EMAILS_PER_HOUR - 1);
+      expect(new Set(replies).size).toBe(1);
     });
 
     it('disables accounts immediately', async () => {
@@ -1354,6 +1412,29 @@ describe('MSP Tech Club API (e2e)', () => {
       );
       expect(outbox.length).toBe(before + 1);
       expect(outbox[outbox.length - 1].to).toBe('mona@example.com');
+      // Asking again straight away doesn't email them again.
+      const again = await register(ev.id, 'mona@example.com').expect(409);
+      expect((again.body as { message: string }).message).toMatch(
+        /already registered.*Check your inbox/,
+      );
+      expect(outbox.length).toBe(before + 1);
+    });
+
+    it('asks the human check before registering anyone', async () => {
+      const ev = await openEvent();
+      const check = jest
+        .spyOn(app.get(CaptchaService), 'assert')
+        .mockRejectedValue(new BadRequestException('not human'));
+      const before = outbox.length;
+      await register(ev.id, 'robot@example.com', {
+        captchaToken: 'tok',
+      }).expect(400);
+      expect(check).toHaveBeenCalledWith('tok');
+      expect(outbox.length).toBe(before);
+      check.mockRestore();
+      await register(ev.id, 'robot@example.com', {
+        captchaToken: 'tok',
+      }).expect(201);
     });
 
     it('rejects honeypot and closed registration', async () => {

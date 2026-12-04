@@ -20,6 +20,7 @@ import type { Response } from 'express';
 import { Auth, AuthAny, Me } from '../access/auth.guard';
 import { type CurrentUser, hasAll } from '../access/current-user';
 import { Throttle } from '@nestjs/throttler';
+import { CaptchaService } from '../captcha/captcha.service';
 import {
   CheckInDto,
   CreateEventDto,
@@ -36,13 +37,19 @@ export class PublicEventsController {
   constructor(
     private readonly events: EventsService,
     private readonly registrations: RegistrationsService,
+    private readonly captcha: CaptchaService,
   ) {}
 
   @Post(':id/register')
   // Generous: a whole lecture hall can share one campus or mobile IP. Bots
-  // are kept out by the honeypot and the one-registration-per-email rule.
+  // are kept out by the human check, the honeypot and the
+  // one-registration-per-email rule.
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
-  register(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RegisterDto) {
+  async register(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RegisterDto,
+  ) {
+    await this.captcha.assert(dto.captchaToken);
     return this.registrations.register(id, dto);
   }
 

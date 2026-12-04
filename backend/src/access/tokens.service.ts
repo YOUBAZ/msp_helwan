@@ -14,10 +14,13 @@ import { accountTokens, roles, userRoles, users } from '../db/schema';
 import type { CurrentUser } from './current-user';
 import { RolesService } from './roles.service';
 import { MailService } from '../mail/mail.service';
+import { RateLimitService } from '../rate-limit/rate-limit.service';
 import { inviteEmail, resetEmail } from '../mail/templates';
 import { UsersService } from './users.service';
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+export const MAX_RESET_EMAILS_PER_HOUR = 3;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 @Injectable()
@@ -29,6 +32,7 @@ export class TokensService {
     private readonly roles: RolesService,
     private readonly users: UsersService,
     private readonly mail: MailService,
+    private readonly limits: RateLimitService,
     config: ConfigService,
   ) {
     this.frontendUrl = (
@@ -158,6 +162,13 @@ export class TokensService {
    * email has an account, so it can't be used to discover members' emails.
    */
   async requestReset(email: string) {
+    // At most a few reset emails per inbox per hour, whoever asks: nobody
+    // can flood a member's inbox or keep replacing their latest link.
+    const asked = await this.limits.hit(
+      `reset-mail:${email.trim().toLowerCase()}`,
+      HOUR,
+    );
+    if (asked.hits > MAX_RESET_EMAILS_PER_HOUR) return;
     const user = await this.users.findByEmail(email);
     if (user && user.status === 'active') await this.issueReset(user, null);
   }

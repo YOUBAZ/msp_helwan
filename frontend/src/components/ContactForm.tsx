@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { api } from "@/lib/api";
+import { CAPTCHA_WAIT, useCaptcha } from "./Captcha";
 
 const inputCls =
   "w-full px-5 py-4 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-900 outline-none";
@@ -11,17 +12,23 @@ export default function ContactForm() {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [status, setStatus] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const [feedback, setFeedback] = useState("");
+  const captcha = useCaptcha();
 
   const update = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!captcha.ready) {
+      setStatus("error");
+      setFeedback(CAPTCHA_WAIT);
+      return;
+    }
     setStatus("loading");
     try {
       const res = await api<{ message: string }>("/contact", {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, captchaToken: captcha.token }),
       });
       setStatus("ok");
       setFeedback(res.message);
@@ -30,6 +37,7 @@ export default function ContactForm() {
       setStatus("error");
       setFeedback((err as Error).message);
     }
+    captcha.reset();
   }
 
   return (
@@ -83,6 +91,7 @@ export default function ContactForm() {
           placeholder="How can we help?"
         />
       </div>
+      {captcha.widget}
       <button
         type="submit"
         disabled={status === "loading"}

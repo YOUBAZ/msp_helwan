@@ -94,6 +94,10 @@ Create **two Vercel projects from this same repo**:
 
 Redeploy the website after changing `NEXT_PUBLIC_API_URL` (it is baked in at build time).
 
+**Human check (recommended in production).** The public forms (event registration, contact, newsletter, forgot password) all send email, so a script could use them to flood inboxes and use up the daily sending quota. Create a free [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) widget for the website's domain, then set `TURNSTILE_SECRET_KEY` on the API and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on the website (redeploy it). With both empty the check is off.
+
+**Request limits** are counted in the database (`rate_limits` table), so they hold across all server instances. An account's login is paused for 15 minutes after 10 wrong passwords; a password-reset link still works meanwhile.
+
 ## Media page
 
 Albums, photos and videos are managed in **Dashboard → Media** by roles with the "Manage the Media page" permission. Photos are stored in the database (budget `MEDIA_BUDGET_BYTES`, default 400 MB); videos are YouTube / Facebook / Google Drive links.

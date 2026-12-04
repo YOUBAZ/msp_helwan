@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { CAPTCHA_WAIT, useCaptcha } from "@/components/Captcha";
 import InterviewPicker from "@/components/interviews/InterviewPicker";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -42,6 +43,7 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const captcha = useCaptcha();
   // Interviews (Recruitment events): picks are held for 15 minutes each.
   const recruitment = isRecruitment(initial);
   const [slots, setSlots] = useState<InterviewSlots | null>(null);
@@ -145,6 +147,7 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
     if (booking) {
       if (chosen.length === 0) return setError("Pick a committee and an interview time.");
     }
+    if (!captcha.ready) return setError(CAPTCHA_WAIT);
     setBusy(true);
     try {
       const r = await api<{
@@ -154,6 +157,7 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
         method: "POST",
         body: JSON.stringify({
           ...form,
+          captchaToken: captcha.token,
           answers: cleanAnswers(answers, event.form),
           ...(booking
             ? {
@@ -179,6 +183,7 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
         setError("The organisers just updated this form. Please check the questions and submit again.");
       else setError(msg);
       setBusy(false);
+      captcha.reset();
       void refresh();
     }
   }
@@ -273,6 +278,7 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
       </div>
       {error && <p role="alert" className="text-red-600 text-sm font-bold">{error}</p>}
       {notice && <p role="status" className="text-blue-900 text-sm font-bold">{notice}</p>}
+      {captcha.widget}
       <button
         type="submit"
         disabled={busy}

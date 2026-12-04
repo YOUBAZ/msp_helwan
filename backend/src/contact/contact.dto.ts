@@ -1,10 +1,11 @@
 import { Transform } from 'class-transformer';
 import { IsEmail, IsString, Length, MaxLength } from 'class-validator';
+import { WithCaptchaDto } from '../captcha/captcha.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
-export class CreateContactDto {
+export class CreateContactDto extends WithCaptchaDto {
   @Transform(trim)
   @IsString()
   @Length(2, 100, { message: 'Please enter your name (2–100 characters).' })

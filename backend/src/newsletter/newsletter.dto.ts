@@ -1,7 +1,8 @@
 import { Transform } from 'class-transformer';
 import { IsEmail, MaxLength } from 'class-validator';
+import { WithCaptchaDto } from '../captcha/captcha.dto';
 
-export class SubscribeDto {
+export class SubscribeDto extends WithCaptchaDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )

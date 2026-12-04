@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { ArrowLeft, Lock, LogIn, Mail, ShieldCheck } from "lucide-react";
 import AccentBar from "@/components/AccentBar";
+import { CAPTCHA_WAIT, useCaptcha } from "@/components/Captcha";
 import { api } from "@/lib/api";
 import { saveToken } from "@/lib/auth";
 
@@ -159,21 +160,24 @@ function ForgotForm({ initialEmail, onBack }: { initialEmail: string; onBack: ()
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ ok: "", err: "" });
+  const captcha = useCaptcha("dark");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (!captcha.ready) return setMsg({ ok: "", err: CAPTCHA_WAIT });
     setBusy(true);
     setMsg({ ok: "", err: "" });
     try {
       const res = await api<{ message: string }>("/auth/forgot-password", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, captchaToken: captcha.token }),
       });
       setMsg({ ok: res.message, err: "" });
     } catch (err) {
       setMsg({ ok: "", err: (err as Error).message });
     } finally {
       setBusy(false);
+      captcha.reset();
     }
   }
 
@@ -221,6 +225,7 @@ function ForgotForm({ initialEmail, onBack }: { initialEmail: string; onBack: ()
           {msg.ok}
         </p>
       )}
+      {captcha.widget}
       <button
         type="submit"
         disabled={busy}

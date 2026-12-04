@@ -18,6 +18,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { WithCaptchaDto } from '../captcha/captcha.dto';
+
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
@@ -128,7 +130,7 @@ export class InterviewPickDto {
   startsAt!: string;
 }
 
-export class RegisterDto {
+export class RegisterDto extends WithCaptchaDto {
   @Transform(trim)
   @IsString()
   @Length(2, 100, { message: 'Please enter your full name.' })

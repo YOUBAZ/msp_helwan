@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessModule } from './access/access.module';
 import { CalendarModule } from './calendar/calendar.module';
+import { CaptchaModule } from './captcha/captcha.module';
 import { ContactModule } from './contact/contact.module';
 import { DbModule } from './db/db.module';
 import { CommitteesModule } from './committees/committees.module';
@@ -35,6 +36,7 @@ import { RateLimitService } from './rate-limit/rate-limit.service';
     }),
     DbModule,
     RateLimitModule,
+    CaptchaModule,
     MailModule,
     AccessModule,
     ContactModule,

@@ -19,6 +19,7 @@ import {
   users,
 } from '../db/schema';
 import { PointsService } from '../points/points.service';
+import { RateLimitService } from '../rate-limit/rate-limit.service';
 import { MailService } from '../mail/mail.service';
 import type { UpdateEventDto } from './dto';
 import {
@@ -81,6 +82,10 @@ function removedList(e: EventRow) {
 
 const DUPLICATE =
   "You're already registered for this event. We've re-sent your ticket email.";
+const DUPLICATE_QUIET =
+  "You're already registered for this event. Check your inbox for the ticket email we sent you.";
+/** The ticket is re-sent at most once in this time, however often someone asks. */
+const RESEND_EVERY_MS = 10 * 60_000;
 
 /** Emails sent at once in bulk sends (matches the SMTP pool size). */
 const MAIL_CONCURRENCY = 3;
@@ -95,6 +100,7 @@ export class RegistrationsService {
     private readonly mail: MailService,
     private readonly points: PointsService,
     private readonly interviews: InterviewsService,
+    private readonly limits: RateLimitService,
     config: ConfigService,
   ) {
     this.site = frontendUrl(config);
@@ -280,6 +286,13 @@ export class RegistrationsService {
       throw uniqueViolation(err, DUPLICATE);
     }
     if (existing) {
+      // Anyone can type someone else's email here, so the re-send is limited:
+      // it can't be used to flood that person's inbox.
+      const asked = await this.limits.hit(
+        `ticket-resend:${existing.id}`,
+        RESEND_EVERY_MS,
+      );
+      if (asked.hits > 1) throw new ConflictException(DUPLICATE_QUIET);
       await this.sendTicket(existing, event);
       throw new ConflictException(DUPLICATE);
     }
