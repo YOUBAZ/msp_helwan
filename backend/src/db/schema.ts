@@ -63,6 +63,14 @@ export const roles = pgTable('roles', {
   description: text('description').notNull().default(''),
   /** System roles (President) can't be renamed, edited or deleted. */
   isSystem: boolean('is_system').notNull().default(false),
+  /**
+   * Marks the two roles the Board calendar is shared with. Kept on the role
+   * itself (not its name) so renaming keeps access, and a new role that
+   * merely has the same name gets none.
+   */
+  calendarAudience: text('calendar_audience')
+    .$type<'high_board' | 'board'>()
+    .unique(),
   createdAt: createdAt(),
 });
 

@@ -102,6 +102,8 @@ export const DEFAULT_ROLES: {
   name: string;
   description: string;
   isSystem?: boolean;
+  /** Which Board calendar events this role's members see. */
+  calendarAudience?: 'high_board' | 'board';
   permissions: Permission[];
 }[] = [
   {
@@ -113,6 +115,7 @@ export const DEFAULT_ROLES: {
   {
     name: 'High Board',
     description: 'Club leadership: manages members and reads all inquiries.',
+    calendarAudience: 'high_board',
     permissions: [
       'members.view',
       'members.invite',
@@ -126,6 +129,7 @@ export const DEFAULT_ROLES: {
   {
     name: 'Board',
     description: 'Heads and vices of committees.',
+    calendarAudience: 'board',
     permissions: ['members.view', 'messages.view', 'subscribers.view'],
   },
   {

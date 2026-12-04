@@ -41,6 +41,7 @@ export class BootstrapService implements OnApplicationBootstrap {
           name: r.name,
           description: r.description,
           isSystem: !!r.isSystem,
+          calendarAudience: r.calendarAudience,
         })
         .onConflictDoNothing()
         .returning();

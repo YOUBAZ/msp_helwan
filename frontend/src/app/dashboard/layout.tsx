@@ -73,7 +73,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }, [call, manager]);
   const canViewCalendar =
     can("calendar.manage") ||
-    me.roles.some((r) => r.name === "High Board" || r.name === "Board");
+    me.roles.some((r) => r.calendarAudience);
   const items = NAV.filter((n: NavItem) =>
     n.calendar
       ? canViewCalendar

@@ -49,7 +49,12 @@ export class UsersService {
 
   async toCurrentUser(u: UserRow): Promise<CurrentUser> {
     const myRoles = await this.db
-      .select({ id: roles.id, name: roles.name, isSystem: roles.isSystem })
+      .select({
+        id: roles.id,
+        name: roles.name,
+        isSystem: roles.isSystem,
+        calendarAudience: roles.calendarAudience,
+      })
       .from(userRoles)
       .innerJoin(roles, eq(roles.id, userRoles.roleId))
       .where(eq(userRoles.userId, u.id))
@@ -70,7 +75,11 @@ export class UsersService {
       email: u.email,
       name: u.name,
       isPresident,
-      roles: myRoles.map(({ id, name }) => ({ id, name })),
+      roles: myRoles.map(({ id, name, calendarAudience }) => ({
+        id,
+        name,
+        calendarAudience,
+      })),
       permissions: new Set(permissions),
       profile: profileOf(u),
     };

@@ -4487,4 +4487,93 @@ describe('MSP Tech Club API (e2e)', () => {
       });
     });
   });
+
+  describe('board calendar', () => {
+    type Cal = {
+      canManage: boolean;
+      audiences: string[];
+      events: { title: string; audience: string }[];
+    };
+    const calendar = (t: string) =>
+      http().get('/api/admin/calendar').set(bearer(t));
+    const addEvent = (title: string, audience: string) =>
+      http()
+        .post('/api/admin/calendar')
+        .set(bearer(president))
+        .send({
+          title,
+          audience,
+          startsAt: '2030-01-10T10:00:00.000Z',
+          endsAt: '2030-01-10T11:00:00.000Z',
+        })
+        .expect(201);
+    let boardMember: string;
+    let roleAdmin: string;
+    let boardRoleId: string;
+
+    it('shows each role the events meant for it, and emails them', async () => {
+      boardRoleId = await roleId(president, 'Board');
+      boardMember = await inviteAndJoin(president, 'cal-board@test.dev', [
+        boardRoleId,
+      ]);
+      await addEvent('Board sync', 'board');
+      await addEvent('High Board retreat', 'high_board');
+      const v = (await calendar(boardMember).expect(200)).body as Cal;
+      expect(v.canManage).toBe(false);
+      expect(v.audiences.sort()).toEqual(['board', 'both']);
+      expect(v.events.map((e) => e.title)).toEqual(['Board sync']);
+      // The notification is sent in the background.
+      for (let i = 0; i < 50 && !lastMailTo('cal-board@test.dev'); i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const mails = outbox.filter((m) => m.to === 'cal-board@test.dev');
+      expect(mails.some((m) => /Board sync/.test(m.subject))).toBe(true);
+      expect(mails.some((m) => /retreat/.test(m.subject))).toBe(false);
+    });
+
+    it('goes by the role itself, so a look-alike role gets nothing', async () => {
+      const made = await http()
+        .post('/api/roles')
+        .set(bearer(president))
+        .send({ name: 'Role Admins', permissions: ['roles.manage'] })
+        .expect(201);
+      roleAdmin = await inviteAndJoin(president, 'cal-roles@test.dev', [
+        (made.body as Role).id,
+      ]);
+      await calendar(roleAdmin).expect(403);
+
+      // The real role is renamed: its members keep their calendar...
+      await http()
+        .patch(`/api/roles/${boardRoleId}`)
+        .set(bearer(president))
+        .send({ name: 'Committee Leads' })
+        .expect(200);
+      await calendar(boardMember).expect(200);
+
+      // ...and someone who manages roles can't get in by creating a new
+      // role with the old name and joining it.
+      const fake = await http()
+        .post('/api/roles')
+        .set(bearer(roleAdmin))
+        .send({ name: 'Board', permissions: [] })
+        .expect(201);
+      await http()
+        .put(`/api/roles/${(fake.body as Role).id}/members`)
+        .set(bearer(roleAdmin))
+        .send({ userIds: [(await me(roleAdmin)).id] })
+        .expect(204);
+      expect((await me(roleAdmin)).roles.map((r) => r.name)).toContain('Board');
+      await calendar(roleAdmin).expect(403);
+    });
+
+    it("doesn't let the calendar's roles be deleted", async () => {
+      const res = await http()
+        .delete(`/api/roles/${boardRoleId}`)
+        .set(bearer(president))
+        .expect(400);
+      expect((res.body as { message: string }).message).toMatch(
+        /Board calendar is shared with this role/,
+      );
+    });
+  });
 });

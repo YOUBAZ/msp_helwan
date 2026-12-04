@@ -663,4 +663,12 @@ ALTER TABLE interview_holds ADD COLUMN holder text;
 CREATE INDEX interview_holds_holder_idx ON interview_holds (event_id, holder);
 `,
   },
+  {
+    id: '016_role_calendar_audience',
+    sql: `
+ALTER TABLE roles ADD COLUMN calendar_audience text UNIQUE CHECK (calendar_audience IN ('high_board', 'board'));
+UPDATE roles SET calendar_audience = 'high_board' WHERE name = 'High Board' AND NOT is_system;
+UPDATE roles SET calendar_audience = 'board' WHERE name = 'Board' AND NOT is_system;
+`,
+  },
 ];

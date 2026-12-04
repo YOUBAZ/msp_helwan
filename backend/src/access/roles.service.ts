@@ -34,6 +34,7 @@ export class RolesService {
       name: r.name,
       description: r.description,
       isSystem: r.isSystem,
+      calendarAudience: r.calendarAudience,
       permissions: r.isSystem
         ? [...ALL_PERMISSIONS]
         : perms.filter((p) => p.roleId === r.id).map((p) => p.permission),
@@ -179,7 +180,14 @@ export class RolesService {
   }
 
   async remove(actor: CurrentUser, id: string) {
-    await this.assertEditable(actor, id);
+    const role = await this.assertEditable(actor, id);
+    if (role.calendarAudience) {
+      // Deleting it would leave that calendar audience without anyone, for
+      // good: a new role with the same name doesn't inherit it.
+      throw new BadRequestException(
+        "The Board calendar is shared with this role, so it can't be deleted. You can rename it or change its permissions.",
+      );
+    }
     await this.db.delete(roles).where(eq(roles.id, id));
   }
 }

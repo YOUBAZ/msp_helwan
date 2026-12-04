@@ -1,4 +1,9 @@
-export type RoleRef = { id: string; name: string };
+export type RoleRef = {
+  id: string;
+  name: string;
+  /** Set (for the signed-in user's own roles) on roles the Board calendar is shared with. */
+  calendarAudience?: "high_board" | "board" | null;
+};
 
 export type Profile = {
   phone: string | null;

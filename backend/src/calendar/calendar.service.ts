@@ -28,7 +28,8 @@ const AUDIENCE_LABELS: Record<CalendarAudience, string> = {
 
 /**
  * Determine which event audiences `user` can see.
- * Returns `null` when the user has no Board/High Board role and no calendar.manage permission.
+ * Returns `null` when the user holds neither of the two roles the calendar is
+ * shared with (Board, High Board) nor the calendar.manage permission.
  */
 export function allowedAudiencesFor(
   user: CurrentUser,
@@ -36,9 +37,11 @@ export function allowedAudiencesFor(
   if (user.isPresident || hasAll(user, ['calendar.manage'])) {
     return ['high_board', 'board', 'both'];
   }
-  const roleNames = new Set(user.roles.map((r) => r.name));
-  const isHighBoard = roleNames.has('High Board');
-  const isBoard = roleNames.has('Board');
+  // By the marker on the role, never its name: names can be changed, and
+  // anyone who manages roles could create one called "Board".
+  const marks = new Set(user.roles.map((r) => r.calendarAudience));
+  const isHighBoard = marks.has('high_board');
+  const isBoard = marks.has('board');
   if (!isHighBoard && !isBoard) return null;
 
   const list: CalendarAudience[] = ['both'];
@@ -216,12 +219,8 @@ export class CalendarService {
     if (!this.mail.enabled) return;
 
     const audience = ev.audience as CalendarAudience;
-    const targetRoleNames =
-      audience === 'high_board'
-        ? ['High Board']
-        : audience === 'board'
-          ? ['Board']
-          : ['High Board', 'Board'];
+    const targets: ('high_board' | 'board')[] =
+      audience === 'both' ? ['high_board', 'board'] : [audience];
 
     const rows = await this.db
       .select({
@@ -233,7 +232,10 @@ export class CalendarService {
       .innerJoin(userRoles, eq(userRoles.userId, users.id))
       .innerJoin(roles, eq(roles.id, userRoles.roleId))
       .where(
-        and(eq(users.status, 'active'), inArray(roles.name, targetRoleNames)),
+        and(
+          eq(users.status, 'active'),
+          inArray(roles.calendarAudience, targets),
+        ),
       );
 
     // Deduplicate users who hold both High Board and Board roles.

@@ -7,7 +7,12 @@ export type CurrentUser = {
   email: string;
   name: string;
   isPresident: boolean;
-  roles: { id: string; name: string }[];
+  roles: {
+    id: string;
+    name: string;
+    /** Set on the roles the Board calendar is shared with. */
+    calendarAudience: 'high_board' | 'board' | null;
+  }[];
   permissions: Set<Permission>;
   profile: Profile;
 };
