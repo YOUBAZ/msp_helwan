@@ -17,7 +17,10 @@
  * committees yet, it adds the standard 14 (they stay on --remove), and it
  * adds a path test to the current season if it has none.
  *
- * Uses DATABASE_URL from backend/.env (PostgreSQL only).
+ * Uses DATABASE_URL from backend/.env (PostgreSQL only). Local databases
+ * only: it refuses to add demo data anywhere else, because the demo accounts
+ * share a public password (--allow-remote overrides, for throwaway test
+ * databases; --remove works everywhere).
  */
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
@@ -31,6 +34,26 @@ const args = new Set(process.argv.slice(2));
 
 if (!process.env.DATABASE_URL) {
   console.error('DATABASE_URL is not set (backend/.env). This script needs PostgreSQL.');
+  process.exit(1);
+}
+
+// The demo accounts share a password that is public (it is in this file) and
+// some can manage members and events, so they must never reach a real
+// database. Removing demo data is always allowed.
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'db']);
+const dbHost = (() => {
+  try {
+    return new URL(process.env.DATABASE_URL).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+})();
+if (!args.has('--remove') && !LOCAL_HOSTS.has(dbHost) && !args.has('--allow-remote')) {
+  console.error(
+    `Refusing to add demo data: DATABASE_URL points at "${dbHost || 'an unknown host'}", not a local database.\n` +
+      `The demo accounts use the public password "${PASSWORD}" and some have admin permissions.\n` +
+      'For a throwaway test database only, add --allow-remote. To clean up: npm run seed:demo -- --remove',
+  );
   process.exit(1);
 }
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
