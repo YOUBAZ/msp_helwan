@@ -22,7 +22,7 @@ import type { Invite, Member, Role } from "@/lib/types";
 
 type Dialog =
   | { kind: "invite" }
-  | { kind: "link"; title: string; link: string; note: string; emailedTo?: string }
+  | { kind: "link"; title: string; link?: string; note: string; emailedTo?: string }
   | { kind: "roles"; member: Member }
   | { kind: "profile"; member: Member }
   | null;
@@ -85,18 +85,20 @@ export default function MembersPage() {
 
   const resetLink = (m: Member) =>
     act(async () => {
-      const res = await call<{ link: string; emailSent: boolean }>(
+      // The link goes to the member's own inbox. It is only shown here when
+      // the email could not be sent.
+      const res = await call<{ link?: string; emailSent: boolean }>(
         `/members/${m.id}/reset-link`,
         { method: "POST" },
       );
       setDialog({
         kind: "link",
-        title: "Password reset link",
+        title: res.link ? "Password reset link" : "Password reset",
         link: res.link,
         emailedTo: res.emailSent ? m.email : undefined,
-        note: res.emailSent
-          ? "Backup: if the email doesn't arrive (check spam), copy this link and send it yourself. It works once and expires in 24 hours."
-          : `Send this to ${m.name}. It works once and expires in 24 hours. Their current sessions end when they use it.`,
+        note: res.link
+          ? `The email couldn't be sent. Send this link to ${m.name} yourself. It works once and expires in 24 hours. Their current sessions end when they use it.`
+          : `${m.name} can use the link in that email once, within 24 hours. If it doesn't arrive (check spam), create a new one.`,
       });
     });
 
@@ -309,7 +311,11 @@ export default function MembersPage() {
               ✓ Emailed to {dialog.emailedTo}
             </p>
           )}
-          <LinkBox link={dialog.link} note={dialog.note} />
+          {dialog.link ? (
+            <LinkBox link={dialog.link} note={dialog.note} />
+          ) : (
+            <p className="text-sm text-slate-600">{dialog.note}</p>
+          )}
         </Modal>
       )}
     </>

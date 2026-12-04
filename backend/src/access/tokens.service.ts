@@ -3,6 +3,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -25,6 +26,7 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 @Injectable()
 export class TokensService {
+  private readonly log = new Logger('Accounts');
   private readonly frontendUrl: string;
 
   constructor(
@@ -152,9 +154,28 @@ export class TokensService {
     if (!deleted.length) throw new NotFoundException('Invitation not found.');
   }
 
+  /**
+   * A board member starts a password reset for someone else. The link goes to
+   * the member's own inbox; whoever asked for it only gets to see it when the
+   * email could not be sent, so one admin can't quietly take over another
+   * account. Every request is logged (IDs only).
+   */
   async createResetLink(actor: CurrentUser, userId: string) {
     const { row: user } = await this.users.assertCanManage(actor, userId);
-    return this.issueReset(user, actor.id);
+    const { link, expiresAt, emailSent } = await this.issueReset(
+      user,
+      actor.id,
+    );
+    this.log.warn(
+      `Password reset for account ${user.id} started by ${actor.id}: ${
+        emailSent
+          ? 'link emailed to the member'
+          : 'email not sent, link shown to the requester'
+      }`,
+    );
+    return emailSent
+      ? { emailSent, expiresAt }
+      : { emailSent, expiresAt, link };
   }
 
   /**

@@ -474,10 +474,13 @@ describe('MSP Tech Club API (e2e)', () => {
         .post(`/api/members/${boardId}/reset-link`)
         .set(bearer(president))
         .expect(201);
-      const token = (res.body as { link: string }).link.split('/').pop()!;
-      expect((res.body as { link: string }).link).toMatch(
-        /^https:\/\/site\.test\/set-password\//,
-      );
+      // The link goes to the member's inbox, not to whoever asked for it.
+      expect(res.body).toMatchObject({ emailSent: true });
+      expect(JSON.stringify(res.body)).not.toMatch(/set-password/);
+      const link = /https:\/\/site\.test\/set-password\/\S+/.exec(
+        lastMailTo('board@test.dev')!.text,
+      )![0];
+      const token = link.split('/').pop()!;
       await http()
         .post(`/api/auth/links/${token}`)
         .send({ password: 'brand-new-pass' })
@@ -488,6 +491,22 @@ describe('MSP Tech Club API (e2e)', () => {
         .send({ password: 'again12345' })
         .expect(404);
       board = await login('board@test.dev', 'brand-new-pass');
+    });
+
+    it('shows the reset link to the requester only when the email fails', async () => {
+      const boardId = (await me(board)).id;
+      failMailTo.add('board@test.dev');
+      try {
+        const res = await http()
+          .post(`/api/members/${boardId}/reset-link`)
+          .set(bearer(president))
+          .expect(201);
+        const body = res.body as { link?: string; emailSent: boolean };
+        expect(body.emailSent).toBe(false);
+        expect(body.link).toMatch(/^https:\/\/site\.test\/set-password\//);
+      } finally {
+        failMailTo.delete('board@test.dev');
+      }
     });
 
     it('validates and saves the profile', async () => {
