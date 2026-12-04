@@ -164,7 +164,10 @@ describe('MSP Tech Club API (e2e)', () => {
         })
         .expect(201);
       const m = lastMailTo('club@test.dev')!;
-      expect(m.replyTo).toContain('eve@example.com');
+      expect(m.replyTo).toEqual({
+        name: 'Eve  script',
+        address: 'eve@example.com',
+      });
       expect(m.html).not.toContain('<script>');
       expect(m.html).toContain('&#60;b&#62;club');
       expect(m.text).toContain('Hello <b>club</b>');

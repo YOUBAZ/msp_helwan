@@ -84,7 +84,10 @@ export function contactNotificationEmail(p: {
 }): Mail {
   return {
     to: p.to,
-    replyTo: `${p.name.replace(/[<>"]/g, '')} <${p.email}>`,
+    replyTo: {
+      name: p.name.replace(/[<>"\r\n]/g, ' ').trim(),
+      address: p.email,
+    },
     subject: `New message from ${p.name} (website contact form)`,
     html: layout({
       heading: 'New contact-form message',

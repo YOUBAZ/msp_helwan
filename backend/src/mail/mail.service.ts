@@ -7,7 +7,9 @@ export type Mail = {
   subject: string;
   html: string;
   text: string;
-  replyTo?: string;
+  /** Given as name + address (never one string), so a name typed by a
+   * visitor can't be read as extra addresses. */
+  replyTo?: { name: string; address: string };
   /** Inline images referenced from the HTML as <img src="cid:...">. */
   attachments?: { filename: string; content: Buffer; cid: string }[];
 };
