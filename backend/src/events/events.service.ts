@@ -5,6 +5,7 @@ import {
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { sniffImage } from '../access/profile';
 import { DB, type Database, rows as resultRows } from '../db/database';
@@ -12,6 +13,7 @@ import type { Tx } from '../db/reorder';
 import { eventCovers, eventRegistrations, events } from '../db/schema';
 import { UPLOAD_LOCK, usedMediaBytes } from '../media/budget';
 import { MediaService } from '../media/media.service';
+import { signCoverToken, verifyCoverToken } from './cover-token';
 import type { CreateEventDto, UpdateEventDto } from './dto';
 import {
   type AdminEvent,
@@ -30,6 +32,7 @@ export class EventsService {
   constructor(
     @Inject(DB) private readonly db: Database,
     private readonly media: MediaService,
+    private readonly jwt: JwtService,
   ) {}
 
   // ---------- Reading ----------
@@ -88,13 +91,33 @@ export class EventsService {
     return toPublic(e, (await this.counts([id])).get(id) ?? NO_COUNTS, now);
   }
 
+  /**
+   * The cover of an event that isn't published is only served with a pass.
+   * Views made for people allowed to see such an event (the dashboard, a
+   * ticket holder) get the pass added to the cover address here.
+   */
+  async withCoverPass<T extends { coverUrl: string | null }>(
+    e: EventRow,
+    view: T,
+  ): Promise<T> {
+    if (e.published || !view.coverUrl) return view;
+    const pass = await signCoverToken(this.jwt, e.id);
+    return { ...view, coverUrl: `${view.coverUrl}&t=${pass}` };
+  }
+
+  private admin(e: EventRow, c: Counts, now: Date): Promise<AdminEvent> {
+    return this.withCoverPass(e, toAdmin(e, c, now));
+  }
+
   async adminList(now = new Date()): Promise<AdminEvent[]> {
     const rows = await this.db
       .select()
       .from(events)
       .orderBy(asc(events.startsAt));
     const counts = await this.counts(rows.map((r) => r.id));
-    return rows.map((r) => toAdmin(r, counts.get(r.id) ?? NO_COUNTS, now));
+    return Promise.all(
+      rows.map((r) => this.admin(r, counts.get(r.id) ?? NO_COUNTS, now)),
+    );
   }
 
   async adminEvent(
@@ -103,7 +126,11 @@ export class EventsService {
   ): Promise<AdminEvent & { answeredQuestionIds: string[] }> {
     const e = await this.row(id);
     return {
-      ...toAdmin(e, (await this.counts([id])).get(id) ?? NO_COUNTS, now),
+      ...(await this.admin(
+        e,
+        (await this.counts([id])).get(id) ?? NO_COUNTS,
+        now,
+      )),
       answeredQuestionIds: await this.answeredQuestionIds(id),
     };
   }
@@ -140,7 +167,7 @@ export class EventsService {
         venue: dto.venue ?? 'To be announced',
       })
       .returning();
-    return toAdmin(e, NO_COUNTS, new Date());
+    return this.admin(e, NO_COUNTS, new Date());
   }
 
   /**
@@ -290,12 +317,25 @@ export class EventsService {
     });
   }
 
-  async cover(id: string) {
+  /**
+   * The cover picture. Anyone may load the cover of a published event; for
+   * an event that isn't published, a valid pass is needed (see
+   * withCoverPass), so knowing the event's ID is not enough.
+   */
+  async cover(id: string, pass?: string) {
+    const [e] = await this.db
+      .select({ published: events.published })
+      .from(events)
+      .where(eq(events.id, id));
+    if (!e) throw new NotFoundException();
+    if (!e.published && !(await verifyCoverToken(this.jwt, pass, id))) {
+      throw new NotFoundException();
+    }
     const [c] = await this.db
       .select()
       .from(eventCovers)
       .where(eq(eventCovers.eventId, id));
     if (!c) throw new NotFoundException();
-    return c;
+    return { ...c, published: e.published };
   }
 }

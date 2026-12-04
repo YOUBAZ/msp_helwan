@@ -326,7 +326,11 @@ export class RegistrationsService {
           ? await qrDataUrl(this.link(r.ticketCode))
           : null,
       checkedInAt: r.checkedInAt,
-      event: toPublic(e, counts, new Date()),
+      // A ticket holder still sees the cover if the event was unpublished.
+      event: await this.events.withCoverPass(
+        e,
+        toPublic(e, counts, new Date()),
+      ),
     };
   }
 

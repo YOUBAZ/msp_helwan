@@ -1461,9 +1461,13 @@ describe('MSP Tech Club API (e2e)', () => {
         .attach('file', PNG_1PX, 'c.png')
         .expect(201);
       const coverUrl = (up.body as Ev).coverUrl!;
-      expect(coverUrl).toMatch(new RegExp(`^/events/${ev.id}/cover\\?v=1$`));
+      // Not published yet: the address carries a pass.
+      expect(coverUrl).toMatch(
+        new RegExp(`^/events/${ev.id}/cover\\?v=1&t=[\\w.-]+$`),
+      );
       const img = await http().get(`/api${coverUrl}`).expect(200);
       expect(img.headers['content-type']).toBe('image/png');
+      expect(img.headers['cache-control']).toMatch(/^private/);
       const after = (
         (await http().get('/api/admin/media/usage').set(bearer(president)))
           .body as {
@@ -2271,6 +2275,53 @@ describe('MSP Tech Club API (e2e)', () => {
       }));
       await saveForm(ev.id, many).expect(400);
       await saveForm(ev.id, 'nope').expect(400);
+    });
+
+    it('serves the cover of an unpublished event only with a pass', async () => {
+      const ev = await createEvent({ title: 'Secret launch' });
+      const other = await createEvent({ title: 'Other draft' });
+      const upload = (id: string) =>
+        http()
+          .post(E(`/${id}/cover`))
+          .set(bearer(president))
+          .attach('file', PNG_1PX, 'c.png')
+          .expect(201);
+      const draftUrl = ((await upload(ev.id)).body as Ev).coverUrl!;
+      const otherUrl = ((await upload(other.id)).body as Ev).coverUrl!;
+      const bare = `/api/events/${ev.id}/cover`;
+      // Knowing the event's ID is not enough...
+      await http().get(bare).expect(404);
+      await http().get(`${bare}?v=1`).expect(404);
+      await http().get(`${bare}?t=nonsense`).expect(404);
+      // ...nor is a pass for another event, or a login token.
+      const otherPass = otherUrl.split('&t=')[1];
+      await http().get(`${bare}?t=${otherPass}`).expect(404);
+      await http().get(`${bare}?t=${president}`).expect(404);
+      await http().get(`/api${draftUrl}`).expect(200);
+      // The dashboard list carries the pass as well.
+      const listed = (
+        (await http().get(E('')).set(bearer(president)).expect(200))
+          .body as Ev[]
+      ).find((e) => e.id === ev.id)!;
+      await http().get(`/api${listed.coverUrl}`).expect(200);
+
+      // Once published, the cover is public and needs no pass.
+      const pub = await http()
+        .patch(E(`/${ev.id}`))
+        .set(bearer(president))
+        .send({ published: true })
+        .expect(200);
+      const publicUrl = (pub.body as Ev).coverUrl!;
+      expect(publicUrl).not.toContain('&t=');
+      const img = await http().get(`/api${publicUrl}`).expect(200);
+      expect(img.headers['cache-control']).toMatch(/^public/);
+      // Unpublished again: closed again.
+      await http()
+        .patch(E(`/${ev.id}`))
+        .set(bearer(president))
+        .send({ published: false })
+        .expect(200);
+      await http().get(`/api${publicUrl}`).expect(404);
     });
 
     it('duplicates an event with its form as a draft, without people', async () => {

@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -67,13 +68,17 @@ export class PublicEventsController {
   @SkipThrottle()
   async cover(
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('t') pass: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const c = await this.events.cover(id);
+    const c = await this.events.cover(id, pass);
     res.set({
       'Content-Type': c.mime,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+      // Covers of events that aren't published stay out of shared caches.
+      'Cache-Control': c.published
+        ? 'public, max-age=3600, s-maxage=3600'
+        : 'private, max-age=3600',
     });
     return new StreamableFile(c.data);
   }
