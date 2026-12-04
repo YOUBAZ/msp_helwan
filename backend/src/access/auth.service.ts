@@ -95,6 +95,7 @@ export class AuthService {
       })
       .where(eq(users.id, me.id))
       .returning();
+    await this.users.dropResetLinks(me.id);
     // Other devices are logged out; this one gets a fresh token.
     return this.issueToken(updated);
   }

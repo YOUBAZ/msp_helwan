@@ -162,6 +162,11 @@ export class TokensService {
    */
   async createResetLink(actor: CurrentUser, userId: string) {
     const { row: user } = await this.users.assertCanManage(actor, userId);
+    if (user.status !== 'active') {
+      throw new BadRequestException(
+        'This account is disabled. Enable it before resetting its password.',
+      );
+    }
     const { link, expiresAt, emailSent } = await this.issueReset(
       user,
       actor.id,
@@ -199,15 +204,8 @@ export class TokensService {
     createdBy: string | null,
   ) {
     const userId = user.id;
-    await this.db
-      .delete(accountTokens)
-      .where(
-        and(
-          eq(accountTokens.type, 'reset'),
-          eq(accountTokens.userId, userId),
-          isNull(accountTokens.usedAt),
-        ),
-      );
+    // Only the newest link works.
+    await this.users.dropResetLinks(userId);
     const { row, link } = await this.issue({
       type: 'reset',
       email: user.email,
@@ -262,9 +260,14 @@ export class TokensService {
         const [user] = await tx
           .update(users)
           .set({ passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` })
-          .where(eq(users.id, t.userId!))
+          // A disabled account can't be reopened with a reset link.
+          .where(and(eq(users.id, t.userId!), eq(users.status, 'active')))
           .returning();
-        if (!user) throw new NotFoundException('Account not found.');
+        if (!user) {
+          throw new NotFoundException(
+            'This link no longer works. Ask a board member for help.',
+          );
+        }
         return user;
       }
 

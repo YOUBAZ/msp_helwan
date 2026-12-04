@@ -605,6 +605,66 @@ describe('MSP Tech Club API (e2e)', () => {
       expect((await me(board)).id).toBeDefined();
     });
 
+    it('cancels unused reset links when the password changes or the account is disabled', async () => {
+      const boardId = (await me(board)).id;
+      const newLink = async () => {
+        await http()
+          .post(`/api/members/${boardId}/reset-link`)
+          .set(bearer(president))
+          .expect(201);
+        return /set-password\/(\S+)/.exec(
+          lastMailTo('board@test.dev')!.text,
+        )![1];
+      };
+      const use = (token: string) =>
+        http()
+          .post(`/api/auth/links/${token}`)
+          .send({ password: 'from-an-old-link' });
+      const setStatus = (status: string) =>
+        http()
+          .patch(`/api/members/${boardId}/status`)
+          .set(bearer(president))
+          .send({ status });
+
+      // 1. Changing the password cancels a link that was still waiting.
+      const beforeChange = await newLink();
+      await http().get(`/api/auth/links/${beforeChange}`).expect(200);
+      const r = await http()
+        .post('/api/auth/me/password')
+        .set(bearer(board))
+        .send({
+          currentPassword: 'third-pass-123',
+          newPassword: 'fourth-pass-123',
+        })
+        .expect(200);
+      board = (r.body as { accessToken: string }).accessToken;
+      await use(beforeChange).expect(404);
+
+      // 2. Disabling the account cancels it too, also after re-enabling.
+      const beforeDisable = await newLink();
+      const status = (await setStatus('disabled')).status;
+      expect(status).toBeLessThan(300);
+      await use(beforeDisable).expect(404);
+      await http()
+        .post(`/api/members/${boardId}/reset-link`)
+        .set(bearer(president))
+        .expect(400); // no reset for a disabled account
+      await setStatus('active');
+      await use(beforeDisable).expect(404);
+      board = await login('board@test.dev', 'fourth-pass-123');
+      await http()
+        .post('/api/auth/me/password')
+        .set(bearer(board))
+        .send({
+          currentPassword: 'fourth-pass-123',
+          newPassword: 'third-pass-123',
+        })
+        .expect(200)
+        .then((res) => {
+          board = (res.body as { accessToken: string }).accessToken;
+        });
+    });
+
     it('sends forgot-password emails without revealing who has an account', async () => {
       const ask = (email: string) =>
         http().post('/api/auth/forgot-password').send({ email }).expect(200);

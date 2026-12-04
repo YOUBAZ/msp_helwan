@@ -5,9 +5,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { DB, type Database } from '../db/database';
-import { rolePermissions, roles, userRoles, users } from '../db/schema';
+import {
+  accountTokens,
+  rolePermissions,
+  roles,
+  userRoles,
+  users,
+} from '../db/schema';
 import { type CurrentUser, hasAll } from './current-user';
 import { ALL_PERMISSIONS, isPermission, type Permission } from './permissions';
 import { profileOf } from './profile';
@@ -222,5 +228,25 @@ export class UsersService {
       .update(users)
       .set({ status, tokenVersion: sql`${users.tokenVersion} + 1` })
       .where(eq(users.id, userId));
+    // A reset link sent before the account was disabled must not come back
+    // to life when it is enabled again.
+    await this.dropResetLinks(userId);
+  }
+
+  /**
+   * Cancel a member's unused password-reset links: after their password
+   * changes or their account is disabled, an old link (in an old email, say)
+   * must no longer open the account.
+   */
+  async dropResetLinks(userId: string) {
+    await this.db
+      .delete(accountTokens)
+      .where(
+        and(
+          eq(accountTokens.type, 'reset'),
+          eq(accountTokens.userId, userId),
+          isNull(accountTokens.usedAt),
+        ),
+      );
   }
 }
