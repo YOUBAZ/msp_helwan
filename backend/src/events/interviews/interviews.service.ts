@@ -240,11 +240,10 @@ export class InterviewsService {
     );
     const panels: Record<string, number> = {};
     for (const [id, n] of Object.entries(dto.panels)) {
-      // 1 is the default: ignore it (e.g. left over from another season).
-      if (n === 1) continue;
-      if (!own.has(id)) {
-        throw new BadRequestException("A committee isn't part of that season.");
-      }
+      // Not one of the season's committees: a count left over from another
+      // season, or from a committee removed since. The form sends back what
+      // was saved, so refusing it would block every later save. Drop it.
+      if (!own.has(id)) continue;
       if (!Number.isInteger(n) || n < 1 || n > 10) {
         throw new BadRequestException('Parallel panels must be 1–10.');
       }

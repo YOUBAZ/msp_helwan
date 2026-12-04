@@ -4601,6 +4601,57 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(v.committees.map((c) => c.id)).toContain(backEndId);
       });
 
+      it('saves a schedule that still lists a committee removed since', async () => {
+        const addCommittee = async (name: string) =>
+          (
+            await http()
+              .post(A(`/seasons/${seasonId}/committees`))
+              .set(bearer(president))
+              .send({
+                name,
+                track: 'technical',
+                icon: 'cpu',
+                description: '',
+                tasks: [],
+              })
+              .expect(201)
+          ).body as { id: string };
+        const ev = await recruitmentEvent(32, 32);
+        const body = {
+          seasonId,
+          days: [dayIn(32)],
+          dayStart: '10:00',
+          dayEnd: '12:00',
+          slotMinutes: 20,
+          open: true,
+        };
+        const gone = await addCommittee('Short Lived');
+        await saveSchedule(ev, {
+          ...body,
+          panels: { [backEndId]: 2, [gone.id]: 3 },
+        }).expect(200);
+        await http()
+          .delete(A(`/committees/${gone.id}`))
+          .set(bearer(president))
+          .expect(204);
+        // The form sends back the saved counts plus the organiser's change.
+        const added = await addCommittee('Newcomer');
+        const saved = (await scheduleOf(ev)).schedule!.panels;
+        const res = await saveSchedule(ev, {
+          ...body,
+          panels: { ...saved, [added.id]: 2 },
+        });
+        expect(res.status).toBe(200);
+        expect((await scheduleOf(ev)).schedule!.panels).toEqual({
+          [backEndId]: 2,
+          [added.id]: 2,
+        });
+        await http()
+          .delete(A(`/committees/${added.id}`))
+          .set(bearer(president))
+          .expect(204);
+      });
+
       it('tells a cancelled registration it is cancelled', async () => {
         const r = (
           await idb()
