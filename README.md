@@ -83,6 +83,8 @@ The backend sends email over SMTP: invitations, password resets ("Forgot?" on th
 
 Optional: `MAIL_FROM` (sender name/address) and `CONTACT_NOTIFY_TO` (inbox for contact-form alerts; defaults to `SMTP_USER`).
 
+The connection to the mail server is always encrypted: from the start on port 465, and on any other port (587...) the backend refuses to send the password or any email unless the server switches to encryption first. Local servers (`localhost`, Mailpit) are exempt; for another server without encryption, set `SMTP_REQUIRE_TLS=false`.
+
 ## Deploy for free (Vercel + Neon, no credit card)
 
 Create **two Vercel projects from this same repo**:

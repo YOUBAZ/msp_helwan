@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, type Transporter } from 'nodemailer';
+import { smtpSecurity } from './smtp-security';
 
 export type Mail = {
   to: string;
@@ -45,7 +46,8 @@ export class MailService {
     this.transport = createTransport({
       host,
       port,
-      secure: port === 465,
+      // Never send the password or an email over an unencrypted connection.
+      ...smtpSecurity(host, port, config.get<string>('SMTP_REQUIRE_TLS')),
       // Reuse a few logged-in connections: bulk event emails (reminders,
       // cancellations) would otherwise pay a TLS + login per message.
       pool: true,
