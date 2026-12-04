@@ -34,6 +34,7 @@ import { serializeMe } from './serialize';
 import { TokensService } from './tokens.service';
 
 const STRICT = { default: { ttl: 60_000, limit: 5 } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 @Controller()
 export class AuthController {
@@ -43,6 +44,14 @@ export class AuthController {
     private readonly profiles: ProfileService,
     private readonly captcha: CaptchaService,
   ) {}
+
+  /**
+   * "Forgot password" always takes at least this long to answer. Sending the
+   * email takes a second or two and only happens for real accounts, so
+   * without a fixed wait the response time would give away who has one.
+   * (A send slower than this would still stand out; they rarely are.)
+   */
+  forgotReplyMs = process.env.NODE_ENV === 'test' ? 0 : 4000;
 
   @Post('auth/login')
   @HttpCode(200)
@@ -124,7 +133,9 @@ export class AuthController {
       );
     }
     await this.captcha.assert(dto.captchaToken);
+    const started = Date.now();
     await this.tokens.requestReset(dto.email);
+    await sleep(Math.max(0, this.forgotReplyMs - (Date.now() - started)));
     return {
       message:
         'If an account exists for this email, a reset link is on its way. Check your inbox (and spam folder).',

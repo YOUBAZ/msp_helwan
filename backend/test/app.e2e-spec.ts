@@ -13,6 +13,7 @@ import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
 import { CaptchaService } from '../src/captcha/captcha.service';
+import { AuthController } from '../src/access/auth.controller';
 import { MAX_RESET_EMAILS_PER_HOUR } from '../src/access/tokens.service';
 import { DbThrottlerStorage } from '../src/rate-limit/db-throttler.storage';
 import { RateLimitService } from '../src/rate-limit/rate-limit.service';
@@ -214,7 +215,19 @@ describe('MSP Tech Club API (e2e)', () => {
       const b = await http()
         .post('/api/newsletter')
         .send({ email: 'x@example.com' });
-      expect((b.body as { message: string }).message).toMatch(/already/);
+      // Saved once, and the reply doesn't say it was already there.
+      expect((b.body as { message: string }).message).toBe(
+        (a.body as { message: string }).message,
+      );
+      const list = await http()
+        .get('/api/admin/subscribers')
+        .set(bearer(president))
+        .expect(200);
+      expect(
+        (list.body as { email: string }[]).filter(
+          (s) => s.email === 'x@example.com',
+        ),
+      ).toHaveLength(1);
     });
   });
 
@@ -580,6 +593,27 @@ describe('MSP Tech Club API (e2e)', () => {
         .send({ password: 'forgot-flow-pass' })
         .expect(200);
       board = await login('board@test.dev', 'forgot-flow-pass');
+    });
+
+    it('takes as long to answer for unknown emails as for real accounts', async () => {
+      const controller = app.get(AuthController);
+      controller.forgotReplyMs = 300;
+      const timed = async (email: string) => {
+        const started = Date.now();
+        await http()
+          .post('/api/auth/forgot-password')
+          .send({ email })
+          .expect(200);
+        return Date.now() - started;
+      };
+      try {
+        expect(await timed('nobody-at-all@test.dev')).toBeGreaterThanOrEqual(
+          295,
+        );
+        expect(await timed('boss@test.dev')).toBeGreaterThanOrEqual(295);
+      } finally {
+        controller.forgotReplyMs = 0;
+      }
     });
 
     it('limits reset emails per inbox, with the same reply', async () => {

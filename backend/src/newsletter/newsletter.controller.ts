@@ -16,11 +16,11 @@ export class NewsletterController {
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   async subscribe(@Body() dto: SubscribeDto) {
     await this.captcha.assert(dto.captchaToken);
-    const created = await this.newsletter.subscribe(dto.email);
+    // The same reply whether or not the email was already on the list, so
+    // the form can't be used to check who is subscribed.
+    await this.newsletter.subscribe(dto.email);
     return {
-      message: created
-        ? 'Thanks for subscribing! We will share club news with you.'
-        : "You're already subscribed.",
+      message: 'Thanks for subscribing! We will share club news with you.',
     };
   }
 }
