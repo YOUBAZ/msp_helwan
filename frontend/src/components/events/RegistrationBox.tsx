@@ -120,6 +120,16 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
       setPicks((p) => ({ ...p, [committeeId]: startsAt }));
       setHeld((list) => [...list.filter((x) => x.committeeId !== committeeId), h]);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        // Too many places are being reserved from this network (a shared
+        // campus address, or someone misusing it). The time can't be reserved
+        // but can still be asked for: it is booked if free on submit.
+        setPicks((p) => ({ ...p, [committeeId]: startsAt }));
+        setIvError(
+          "We couldn't reserve this time for you right now, but you can still register: it's yours if it's still free when you submit.",
+        );
+        return;
+      }
       setIvError((e as Error).message);
       if (e instanceof ApiError && e.status === 409) void loadSlots();
     }

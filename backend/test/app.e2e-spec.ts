@@ -3761,6 +3761,64 @@ describe('MSP Tech Club API (e2e)', () => {
         }
       });
 
+      it('keeps one place per browser across committees', async () => {
+        const token = 'one-place-token-'.padEnd(40, 'p');
+        await hold(eventId, devOpsId, token, slot(3)).expect(200);
+        await hold(eventId, backEndId, token, slot(4)).expect(200);
+        const mine = await slotsFor(eventId, token);
+        expect(mine.held).toEqual([
+          expect.objectContaining({
+            committeeId: backEndId,
+            startsAt: slot(4),
+          }),
+        ]);
+        // A refused pick leaves the place it already holds.
+        await hold(eventId, devOpsId, token, slot(5)).expect(400); // blocked
+        expect((await slotsFor(eventId, token)).held).toHaveLength(1);
+        await http()
+          .delete(
+            `/api/events/${eventId}/interview-holds/${backEndId}?token=${token}`,
+          )
+          .expect(204);
+      });
+
+      it('caps how many places one network can hold', async () => {
+        const svc = app.get(InterviewsService);
+        const usual = svc.maxHoldsPerNetwork;
+        const count = async () =>
+          (
+            await idb()
+              .select()
+              .from(interviewHolds)
+              .where(eq(interviewHolds.eventId, eventId))
+          ).length;
+        const already = await count();
+        svc.maxHoldsPerNetwork = already + 2;
+        const tokens = ['x', 'y', 'z'].map((c) =>
+          `cap-token-${c}-`.padEnd(40, c),
+        );
+        try {
+          await hold(eventId, backEndId, tokens[0], slot(3)).expect(200);
+          await hold(eventId, backEndId, tokens[1], slot(4)).expect(200);
+          const refused = await hold(eventId, backEndId, tokens[2], slot(2));
+          expect(refused.status).toBe(429);
+          expect(JSON.stringify(refused.body)).toMatch(/still register/);
+          expect(await count()).toBe(already + 2);
+          // Someone who already holds a place can still change it.
+          await hold(eventId, backEndId, tokens[1], slot(2)).expect(200);
+          expect(await count()).toBe(already + 2);
+        } finally {
+          svc.maxHoldsPerNetwork = usual;
+          for (const t of tokens) {
+            await http()
+              .delete(
+                `/api/events/${eventId}/interview-holds/${backEndId}?token=${t}`,
+              )
+              .expect(204);
+          }
+        }
+      });
+
       it('refuses bad tokens and unbookable times', async () => {
         await hold(eventId, devOpsId, 'short', slot(2)).expect(400);
         await hold(eventId, devOpsId, tokenA, slot(5)).expect(400); // blocked

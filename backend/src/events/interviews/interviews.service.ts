@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -58,6 +60,10 @@ export const ONE_COMMITTEE =
   'You can apply to one committee only. Cancel your current interview first to switch.';
 const TAKEN = 'That time was just taken — pick another.';
 const NOT_BOOKABLE = "That time can't be booked. Pick one of the free times.";
+const TOO_MANY_HOLDS =
+  "We couldn't reserve this time for you right now, but you can still register: it's yours if it's still free when you submit.";
+/** Places one network may hold at once (a campus can share one address). */
+const DEFAULT_HOLDS_PER_NETWORK = 50;
 
 type Conn = Tx | Database;
 /** committeeId → (slot ms → places used). */
@@ -102,6 +108,11 @@ export const panelsFor = (s: ScheduleRow, committeeId: string) =>
 @Injectable()
 export class InterviewsService {
   private readonly site: string;
+  /**
+   * Holds need no registration, so without a cap one script could hold every
+   * free place and keep renewing them, and nobody could book.
+   */
+  maxHoldsPerNetwork: number;
 
   constructor(
     @Inject(DB) private readonly db: Database,
@@ -110,6 +121,9 @@ export class InterviewsService {
     config: ConfigService,
   ) {
     this.site = frontendUrl(config);
+    const cap = Number(config.get<string>('INTERVIEW_HOLDS_PER_NETWORK'));
+    this.maxHoldsPerNetwork =
+      Number.isInteger(cap) && cap > 0 ? cap : DEFAULT_HOLDS_PER_NETWORK;
   }
 
   /** The candidate's interviews page. */
@@ -468,12 +482,17 @@ export class InterviewsService {
     };
   }
 
-  /** Hold a place for 15 minutes for this browser (replaces its hold for the committee). */
+  /**
+   * Hold a place for 15 minutes for this browser. A candidate applies to one
+   * committee, so this replaces any place the browser already holds.
+   * `holder` labels the caller's network (see networkKey).
+   */
   async hold(
     eventId: string,
     committeeId: string,
     token: string,
     startsAt: string,
+    holder: string | null = null,
   ) {
     const now = new Date();
     const at = new Date(startsAt);
@@ -502,15 +521,6 @@ export class InterviewsService {
             lt(interviewHolds.expiresAt, now),
           ),
         );
-      await tx
-        .delete(interviewHolds)
-        .where(
-          and(
-            eq(interviewHolds.eventId, eventId),
-            eq(interviewHolds.committeeId, committeeId),
-            eq(interviewHolds.token, token),
-          ),
-        );
       if (!(await this.bookableTime(tx, row, committeeId, at, now))) {
         throw new BadRequestException(NOT_BOOKABLE);
       }
@@ -518,10 +528,40 @@ export class InterviewsService {
       if (used >= panelsFor(row, committeeId)) {
         throw new ConflictException(TAKEN);
       }
-      const expiresAt = new Date(now.getTime() + HOLD_MINUTES * 60_000);
+      if (holder) {
+        const [others] = await tx
+          .select({ n: count() })
+          .from(interviewHolds)
+          .where(
+            and(
+              eq(interviewHolds.eventId, eventId),
+              eq(interviewHolds.holder, holder),
+              ne(interviewHolds.token, token),
+            ),
+          );
+        if (Number(others.n) >= this.maxHoldsPerNetwork) {
+          throw new HttpException(TOO_MANY_HOLDS, HttpStatus.TOO_MANY_REQUESTS);
+        }
+      }
+      // Only now give up the place this browser held before: a refused
+      // request leaves it as it was.
       await tx
-        .insert(interviewHolds)
-        .values({ eventId, committeeId, startsAt: at, token, expiresAt });
+        .delete(interviewHolds)
+        .where(
+          and(
+            eq(interviewHolds.eventId, eventId),
+            eq(interviewHolds.token, token),
+          ),
+        );
+      const expiresAt = new Date(now.getTime() + HOLD_MINUTES * 60_000);
+      await tx.insert(interviewHolds).values({
+        eventId,
+        committeeId,
+        startsAt: at,
+        token,
+        holder,
+        expiresAt,
+      });
       return {
         committeeId,
         startsAt: at.toISOString(),

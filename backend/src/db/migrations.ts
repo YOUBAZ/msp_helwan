@@ -656,4 +656,11 @@ CREATE TABLE rate_limits (
 CREATE INDEX rate_limits_expires_idx ON rate_limits (expires_at);
 `,
   },
+  {
+    id: '015_interview_hold_holder',
+    sql: `
+ALTER TABLE interview_holds ADD COLUMN holder text;
+CREATE INDEX interview_holds_holder_idx ON interview_holds (event_id, holder);
+`,
+  },
 ];

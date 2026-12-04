@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Ip,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Auth, Me } from '../../access/auth.guard';
+import { networkKey } from '../../common/network';
 import type { CurrentUser } from '../../access/current-user';
 import {
   AdminBookDto,
@@ -121,8 +123,15 @@ export class PublicInterviewsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('committeeId', ParseUUIDPipe) committeeId: string,
     @Body() dto: HoldDto,
+    @Ip() ip: string,
   ) {
-    return this.interviews.hold(id, committeeId, dto.token, dto.startsAt);
+    return this.interviews.hold(
+      id,
+      committeeId,
+      dto.token,
+      dto.startsAt,
+      networkKey(ip),
+    );
   }
 
   @Delete(':id/interview-holds/:committeeId')

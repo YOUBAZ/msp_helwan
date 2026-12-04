@@ -461,6 +461,8 @@ export const interviewHolds = pgTable('interview_holds', {
     .references(() => committees.id, { onDelete: 'cascade' }),
   startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
   token: text('token').notNull(),
+  /** Label of the network that made the hold (see networkKey), to cap them. */
+  holder: text('holder'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: createdAt(),
 });
