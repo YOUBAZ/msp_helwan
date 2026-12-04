@@ -16,16 +16,25 @@ import { MailModule } from './mail/mail.module';
 import { MediaModule } from './media/media.module';
 import { NewsletterModule } from './newsletter/newsletter.module';
 import { PointsModule } from './points/points.module';
+import { DbThrottlerStorage } from './rate-limit/db-throttler.storage';
+import { RateLimitModule } from './rate-limit/rate-limit.module';
+import { RateLimitService } from './rate-limit/rate-limit.service';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     // Default: 120 requests/minute/IP. Public forms and login set stricter limits.
-    ThrottlerModule.forRoot({
-      throttlers: [{ ttl: 60_000, limit: 120 }],
-      skipIf: () => process.env.NODE_ENV === 'test',
+    // Counted in the database so the limits hold across server instances.
+    ThrottlerModule.forRootAsync({
+      inject: [RateLimitService],
+      useFactory: (limits: RateLimitService) => ({
+        throttlers: [{ ttl: 60_000, limit: 120 }],
+        skipIf: () => process.env.NODE_ENV === 'test',
+        storage: new DbThrottlerStorage(limits),
+      }),
     }),
     DbModule,
+    RateLimitModule,
     MailModule,
     AccessModule,
     ContactModule,

@@ -645,4 +645,15 @@ CREATE TABLE board_calendar_events (
 CREATE INDEX board_calendar_events_range_idx ON board_calendar_events (starts_at, ends_at);
 `,
   },
+  {
+    id: '014_rate_limits',
+    sql: `
+CREATE TABLE rate_limits (
+  key text PRIMARY KEY,
+  hits integer NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX rate_limits_expires_idx ON rate_limits (expires_at);
+`,
+  },
 ];

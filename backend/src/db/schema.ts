@@ -107,6 +107,13 @@ export const accountTokens = pgTable('account_tokens', {
   createdAt: createdAt(),
 });
 
+/** Shared request counters (see RateLimitService). */
+export const rateLimits = pgTable('rate_limits', {
+  key: text('key').primaryKey(),
+  hits: integer('hits').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
 export const contactMessages = pgTable('contact_messages', {
   id: id(),
   name: text('name').notNull(),

@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { SkipThrottle } from '@nestjs/throttler';
 import { timingSafeEqual } from 'node:crypto';
+import { RateLimitService } from '../rate-limit/rate-limit.service';
 import { RegistrationsService } from './registrations.service';
 
 /**
@@ -19,10 +20,11 @@ export class RemindersController {
   constructor(
     private readonly registrations: RegistrationsService,
     private readonly config: ConfigService,
+    private readonly limits: RateLimitService,
   ) {}
 
   @Get('event-reminders')
-  reminders(@Headers('authorization') auth?: string) {
+  async reminders(@Headers('authorization') auth?: string) {
     const secret = this.config.get<string>('CRON_SECRET');
     const expected = Buffer.from(`Bearer ${secret ?? ''}`);
     const given = Buffer.from(auth ?? '');
@@ -33,6 +35,7 @@ export class RemindersController {
     ) {
       throw new UnauthorizedException();
     }
+    await this.limits.sweep();
     return this.registrations.sendReminders();
   }
 }

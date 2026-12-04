@@ -8,6 +8,9 @@ import { AppModule } from '../src/app.module';
 import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
+import { DbThrottlerStorage } from '../src/rate-limit/db-throttler.storage';
+import { RateLimitService } from '../src/rate-limit/rate-limit.service';
+import { failedLoginKey, MAX_FAILED_LOGINS } from '../src/access/auth.service';
 import { cairoDate, formatCairo } from '../src/events/timeline';
 import { cairoLocalToUtc } from '../src/events/interviews/slots';
 import { InterviewsService } from '../src/events/interviews/interviews.service';
@@ -193,6 +196,82 @@ describe('MSP Tech Club API (e2e)', () => {
         .send({ email: 'boss@test.dev', password: 'wrong' })
         .expect(401);
       await http().get('/api/admin/messages').expect(401);
+    });
+  });
+
+  describe('rate limits', () => {
+    it('counts hits per key in the database and starts over when the window ends', async () => {
+      const limits = app.get(RateLimitService);
+      expect((await limits.hit('t:a', 60_000)).hits).toBe(1);
+      const second = await limits.hit('t:a', 60_000);
+      expect(second.hits).toBe(2);
+      expect(second.resetInMs).toBeGreaterThan(50_000);
+      expect((await limits.hit('t:b', 60_000)).hits).toBe(1);
+      expect((await limits.peek('t:a')).hits).toBe(2);
+      // A window that is already over starts again at 1.
+      await limits.hit('t:short', 1);
+      await new Promise((r) => setTimeout(r, 20));
+      expect((await limits.peek('t:short')).hits).toBe(0);
+      expect((await limits.hit('t:short', 60_000)).hits).toBe(1);
+      await limits.sweep();
+      await limits.clear('t:a');
+      expect((await limits.peek('t:a')).hits).toBe(0);
+    });
+
+    it('the request throttler shares those counters', async () => {
+      const storage = new DbThrottlerStorage(app.get(RateLimitService));
+      const first = await storage.increment('k', 60_000, 2);
+      expect(first).toMatchObject({ totalHits: 1, isBlocked: false });
+      await storage.increment('k', 60_000, 2);
+      const third = await storage.increment('k', 60_000, 2);
+      expect(third.isBlocked).toBe(true);
+      expect(third.timeToBlockExpire).toBeGreaterThan(0);
+    });
+
+    it('pauses logins for an account after too many wrong passwords', async () => {
+      const t = await inviteAndJoin(president, 'locked@test.dev', []);
+      expect(t).toBeTruthy();
+      const attempt = (password: string) =>
+        http()
+          .post('/api/auth/login')
+          .send({ email: 'Locked@test.dev', password });
+      for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
+        await attempt('wrong-password').expect(401);
+      }
+      // Even the right password is refused while paused.
+      const paused = await attempt('password123').expect(429);
+      expect((paused.body as { message: string }).message).toMatch(
+        /Too many wrong passwords/,
+      );
+      // Unknown emails are paused the same way (no account discovery).
+      for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
+        await http()
+          .post('/api/auth/login')
+          .send({ email: 'nobody@test.dev', password: 'x' })
+          .expect(401);
+      }
+      await http()
+        .post('/api/auth/login')
+        .send({ email: 'nobody@test.dev', password: 'x' })
+        .expect(429);
+      // Other accounts are unaffected, and the pause can be lifted.
+      await login('boss@test.dev', 's3cret!!');
+      await app.get(RateLimitService).clear(failedLoginKey('locked@test.dev'));
+      await attempt('password123').expect(200);
+    });
+
+    it('a successful login forgets earlier wrong passwords', async () => {
+      await inviteAndJoin(president, 'forgetful@test.dev', []);
+      const attempt = (password: string) =>
+        http()
+          .post('/api/auth/login')
+          .send({ email: 'forgetful@test.dev', password });
+      for (let i = 0; i < MAX_FAILED_LOGINS - 1; i++) {
+        await attempt('wrong-password').expect(401);
+      }
+      await attempt('password123').expect(200);
+      await attempt('wrong-password').expect(401);
+      await attempt('password123').expect(200);
     });
   });
 
