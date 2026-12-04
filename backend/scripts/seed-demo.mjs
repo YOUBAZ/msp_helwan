@@ -365,7 +365,7 @@ async function seedAll(c) {
     await insert(c, 'media_blobs', { item_id: item.id, variant: 'small', mime: 'image/png', data: PNG, bytes: PNG.length });
     count('media items');
   }
-  await insert(c, 'media_items', { album_id: album.id, kind: 'video', sort_order: 3, video_provider: 'youtube', embed_url: 'https://www.youtube.com/embed/dQw4w9WgXcQ', thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', source_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
+  await insert(c, 'media_items', { album_id: album.id, kind: 'video', sort_order: 3, video_provider: 'youtube', embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', source_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
   const drafts = await insert(c, 'media_albums', { title: 'Demo · Unpublished drafts', category: 'Workshop', published: false, sort_order: 1 });
   await insert(c, 'media_items', { album_id: drafts.id, kind: 'video', sort_order: 0, video_provider: 'drive', embed_url: 'https://drive.google.com/file/d/demo/preview', source_url: 'https://drive.google.com/file/d/demo/view' });
   count('media albums', 2);

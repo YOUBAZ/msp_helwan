@@ -1,14 +1,12 @@
-import {
-  BadRequestException,
-  INestApplication,
-  ValidationPipe,
-} from '@nestjs/common';
+import { BadRequestException, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { hashSync } from 'bcryptjs';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/setup';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { type Mail, MailService } from '../src/mail/mail.service';
 import { PublicEventsController } from '../src/events/events.controller';
 import { PointsService } from '../src/points/points.service';
@@ -122,15 +120,9 @@ describe('MSP Tech Club API (e2e)', () => {
       .overrideProvider(MailService)
       .useValue(fakeMail)
       .compile();
-    app = moduleRef.createNestApplication();
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
+    const nest = moduleRef.createNestApplication<NestExpressApplication>();
+    configureApp(nest);
+    app = nest;
     await app.init();
     president = await login('Boss@test.dev', 's3cret!!');
   });
@@ -138,6 +130,27 @@ describe('MSP Tech Club API (e2e)', () => {
   afterAll(() => app.close());
 
   it('health', () => http().get('/api/health').expect(200, { status: 'ok' }));
+
+  it('sends security headers, and never lets signed-in answers be cached', async () => {
+    const open = await http().get('/api/health').expect(200);
+    expect(open.headers).toMatchObject({
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'no-referrer',
+      'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+      'cross-origin-resource-policy': 'cross-origin',
+    });
+    expect(open.headers['x-powered-by']).toBeUndefined();
+    expect(open.headers['cache-control']).toBeUndefined();
+    const mine = await http()
+      .get('/api/auth/me')
+      .set(bearer(president))
+      .expect(200);
+    expect(mine.headers['cache-control']).toBe('no-store');
+    // Errors carry the headers too.
+    const denied = await http().get('/api/admin/messages').expect(401);
+    expect(denied.headers['x-frame-options']).toBe('DENY');
+  });
 
   describe('public forms', () => {
     it('validates and saves contact messages', async () => {
