@@ -623,6 +623,10 @@ export class RegistrationsService {
       .from(eventRegistrations)
       .where(eq(eventRegistrations.eventId, eventId))
       .orderBy(asc(eventRegistrations.createdAt));
+    const recruitment = isRecruitment(e);
+    const booked = recruitment
+      ? await this.interviews.ofRegistrations(rows.map((r) => r.id))
+      : new Map<string, BookingBrief[]>();
     const cell = (raw: string) => {
       // Anyone can register, so never let a value start a spreadsheet
       // formula (=, +, -, @, tab, CR): Excel shows it as plain text instead.
@@ -638,29 +642,41 @@ export class RegistrationsService {
     ];
     const answer = (v: string | string[] | undefined) =>
       Array.isArray(v) ? v.join('; ') : (v ?? '');
+    const trackCell = (list: BookingBrief[]) =>
+      list.map((i) => i.committee).join('; ');
+    const interviewCell = (list: BookingBrief[]) => {
+      if (list.length === 0) return '';
+      if (list.length === 1) return cairoDateTime(new Date(list[0].startsAt));
+      return list
+        .map((i) => `${i.committee} (${cairoDateTime(new Date(i.startsAt))})`)
+        .join('; ');
+    };
     const lines = [
       [
         'Name',
         'Email',
         ...columns.map((c) => c.title),
+        ...(recruitment ? ['Track', 'Interview'] : []),
         'Status',
         'Registered at',
         'Checked in at',
       ]
         .map(cell)
         .join(','),
-      ...rows.map((r) =>
-        [
+      ...rows.map((r) => {
+        const list = booked.get(r.id) ?? [];
+        return [
           r.name,
           r.email,
           ...columns.map((c) => answer(r.answers[c.id])),
+          ...(recruitment ? [trackCell(list), interviewCell(list)] : []),
           r.checkedInAt ? 'checked in' : r.status,
           cairoDateTime(r.createdAt),
           r.checkedInAt ? cairoDateTime(r.checkedInAt) : '',
         ]
           .map(cell)
-          .join(','),
-      ),
+          .join(',');
+      }),
     ];
     const slug =
       e.title
