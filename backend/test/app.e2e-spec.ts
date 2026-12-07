@@ -4066,6 +4066,20 @@ describe('MSP Tech Club API (e2e)', () => {
         expect(mails[0].html).toContain(`/tickets/${cand1Code}/interviews`);
       });
 
+      it('exports Track and Interview columns in CSV for recruitment events', async () => {
+        const res = await http()
+          .get(EV(`/${eventId}/registrations.csv`))
+          .set(bearer(president))
+          .expect(200);
+        const [header, row] = res.text.slice(1).trim().split('\r\n');
+        expect(header).toBe(
+          'Name,Email,Phone,Faculty,Academic year,Track,Interview,Status,Registered at,Checked in at',
+        );
+        expect(row).toContain('cand1@test.dev');
+        expect(row).toContain('Back End');
+        expect(row).toContain(`${dayIn(10)} 10:00`);
+      });
+
       it('needs at least one interview while booking is open', async () => {
         const res = await candidate(eventId, 'nopick@test.dev', []);
         expect(res.status).toBe(400);
