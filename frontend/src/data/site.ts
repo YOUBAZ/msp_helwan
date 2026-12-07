@@ -5,7 +5,7 @@ export const site = {
   /** Short name for tight spaces (logo, tab titles). */
   name: "MSP Tech Club",
   university: "Capital University",
-  email: "youbakrzaki@gmail.com",
+  email: "microsoftstudentpartners@gmail.com",
   whatsapp: "+20 111 284 9384",
   /** Same number in international digits, for wa.me / tel: links. */
   whatsappDigits: "201112849384",
