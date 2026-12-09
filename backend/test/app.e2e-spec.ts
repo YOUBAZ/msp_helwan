@@ -4702,14 +4702,15 @@ describe('MSP Tech Club API (e2e)', () => {
         });
         expect(outbox.length - before).toBe(confirmed.length);
         const c1 = mailsTo('cand1@test.dev').at(-1)!;
-        expect(c1.subject).toMatch(/^Correction: your interview time/);
+        expect(c1.subject).toMatch(/^Your interview details:/);
         expect(c1.text).toContain('Back End');
         expect(c1.text).toContain(cairoTime(slot(1, 11)));
+        expect(c1.attachments?.length).toBe(1);
         const c3 = mailsTo('cand3@test.dev').at(-1)!;
         expect(c3.text).toMatch(/haven't booked/);
         // Cancelled registrations get nothing.
         expect(mailsTo('cand4@test.dev').at(-1)!.subject).not.toMatch(
-          /Correction/,
+          /Your interview details:/,
         );
       });
 

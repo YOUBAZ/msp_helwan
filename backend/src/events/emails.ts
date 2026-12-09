@@ -2,14 +2,24 @@ import { esc, layout } from '../mail/templates';
 import type { Mail } from '../mail/mail.service';
 import { formatCairo } from './timeline';
 
-type Ev = { title: string; startsAt: Date; venue: string };
+type Ev = {
+  title: string;
+  startsAt: Date;
+  venue: string;
+  venueMapUrl?: string | null;
+};
+type VenueInfo = { venue: string; venueMapUrl?: string | null };
 type Person = { email: string; name: string };
 
 const when = (e: Ev) => `${formatCairo(e.startsAt)} (Cairo time)`;
-const details = (e: Ev) => [
-  `<b>When:</b> ${esc(when(e))}`,
-  `<b>Where:</b> ${esc(e.venue)}`,
-];
+const venueHtml = (e: VenueInfo) =>
+  `<b>Where:</b> <span dir="auto">${esc(e.venue)}</span>` +
+  (e.venueMapUrl
+    ? `<br><a href="${esc(e.venueMapUrl)}" style="color:#1e3a8a;font-weight:600">Open location on Google Maps</a>`
+    : '');
+const venueText = (e: VenueInfo) =>
+  `Where: ${e.venue}${e.venueMapUrl ? `\nGoogle Maps: ${e.venueMapUrl}` : ''}`;
+const details = (e: Ev) => [`<b>When:</b> ${esc(when(e))}`, venueHtml(e)];
 const first = (name: string) => esc(name.split(' ')[0]);
 type Cancelled = { committee: string; startsAt: string };
 const cancelledLines = (list: Cancelled[] = []) =>
@@ -54,7 +64,10 @@ export function ticketEmail(
         interview
           ? `<b>Your interview:</b> ${esc(interviewLine(interview))}`
           : `<b>Your interview:</b> not booked yet. <a href="${esc(book)}">Book your interview</a>`,
-        `<b>Where:</b> ${esc(e.venue)}`,
+        `<b>Where:</b> <span dir="auto">${esc(e.venue)}</span>` +
+          (e.venueMapUrl
+            ? `<br><a href="${esc(e.venueMapUrl)}" style="color:#1e3a8a;font-weight:600">Open location on Google Maps</a>`
+            : ''),
         ...(interview
           ? [
               `Please arrive 10 minutes early. <a href="${esc(book)}">Change or cancel your interview</a>`,
@@ -62,10 +75,10 @@ export function ticketEmail(
           : []),
       ];
   const whenText = !recruitment
-    ? `When: ${when(e)}\nWhere: ${e.venue}`
+    ? `When: ${when(e)}\n${venueText(e)}`
     : interview
-      ? `Your interview: ${interviewLine(interview)}\nWhere: ${e.venue}\nChange or cancel your interview: ${book}`
-      : `Your interview: not booked yet. Book it here: ${book}\nWhere: ${e.venue}`;
+      ? `Your interview: ${interviewLine(interview)}\n${venueText(e)}\nChange or cancel your interview: ${book}`
+      : `Your interview: not booked yet. Book it here: ${book}\n${venueText(e)}`;
   return {
     to: p.email,
     subject: `Your ticket: ${e.title}`,
@@ -120,7 +133,7 @@ export function eventChangedEmail(p: Person, e: Ev, link: string): Mail {
       ],
       button: { label: 'Open my ticket', url: link },
     }),
-    text: `Updated details for ${e.title}:\nWhen: ${when(e)}\nWhere: ${e.venue}\n\n${link}`,
+    text: `Updated details for ${e.title}:\nWhen: ${when(e)}\n${venueText(e)}\n\n${link}`,
   };
 }
 
@@ -185,7 +198,7 @@ export function reminderEmail(
       footnote:
         "Can't make it after all? Please cancel from your ticket so someone else gets your seat.",
     }),
-    text: `Reminder: ${e.title} is tomorrow.\nWhen: ${when(e)}\nWhere: ${e.venue}\n\nYour ticket: ${link}`,
+    text: `Reminder: ${e.title} is tomorrow.\nWhen: ${when(e)}\n${venueText(e)}\n\nYour ticket: ${link}`,
     attachments: [{ filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' }],
   };
 }
@@ -290,9 +303,10 @@ export function selfCancelledEmail(
 
 export function interviewReminderEmail(
   p: Person,
-  e: { title: string; venue: string },
+  e: { title: string; venue: string; venueMapUrl?: string | null },
   items: Cancelled[],
   link: string,
+  qr?: Buffer,
 ): Mail {
   const lines = cancelledLines(items);
   return {
@@ -303,12 +317,20 @@ export function interviewReminderEmail(
       paragraphs: [
         `A reminder of your interview${items.length > 1 ? 's' : ''} for <b>${esc(e.title)}</b>:`,
         lines.map(esc).join('<br>'),
-        `<b>Where:</b> ${esc(e.venue)}`,
-        'Bring your ticket QR code.',
+        venueHtml(e),
+        ...(qr
+          ? [
+              'Show this QR code at the door:',
+              '<img src="cid:ticket-qr" alt="Ticket QR code" width="220" height="220" style="display:block;border:8px solid #fff;border-radius:12px">',
+            ]
+          : ['Bring your ticket QR code.']),
       ],
       button: { label: 'See my interviews', url: link },
     }),
-    text: `Your interviews for ${e.title} tomorrow:\n${lines.join('\n')}\nWhere: ${e.venue}\n\n${link}`,
+    text: `Your interviews for ${e.title} tomorrow:\n${lines.join('\n')}\n${venueText(e)}\n\n${link}`,
+    ...(qr
+      ? { attachments: [{ filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' }] }
+      : {}),
   };
 }
 
@@ -329,6 +351,47 @@ export function notBookedEmail(
       button: { label: 'Book my interview', url: link },
     }),
     text: `You're registered for ${e.title} but haven't booked an interview yet. Interviews start in two days.\n\nBook now: ${link}`,
+  };
+}
+
+/** Sends full interview details (exact time, entrance QR code, and location). */
+export function interviewDetailsEmail(
+  p: Person,
+  e: { title: string; venue: string; venueMapUrl?: string | null },
+  interviews: InterviewItem[],
+  link: string,
+  bookingLink: string,
+  qr: Buffer,
+): Mail {
+  const lines = interviews.map((i) => `${i.committee}: ${at(i.startsAt)}`);
+  const hasInterviews = lines.length > 0;
+  return {
+    to: p.email,
+    subject: `Your interview details: ${e.title}`,
+    html: layout({
+      heading: `Your interview details, ${first(p.name)}`,
+      paragraphs: [
+        hasInterviews
+          ? `Here are your confirmed details for <b>${esc(e.title)}</b>. Please arrive 10 minutes early.`
+          : `You're registered for <b>${esc(e.title)}</b>, but you haven't picked an interview time yet.`,
+        hasInterviews
+          ? `<b>Your interview${lines.length > 1 ? 's' : ''}:</b><br>${lines.map(esc).join('<br>')}`
+          : `<b>Your interview:</b> not booked yet. <a href="${esc(bookingLink)}">Book your interview</a>`,
+        venueHtml(e),
+        'Show this QR code at the entrance:',
+        '<img src="cid:ticket-qr" alt="Entrance QR code" width="220" height="220" style="display:block;border:8px solid #fff;border-radius:12px">',
+      ],
+      button: { label: 'Open my ticket', url: link },
+      footnote: hasInterviews
+        ? `Need to reschedule? <a href="${esc(bookingLink)}" style="color:#1e3a8a">Change or cancel your interview</a>.`
+        : undefined,
+    }),
+    text:
+      (hasInterviews
+        ? `Your interview${lines.length > 1 ? 's' : ''} for ${e.title}:\n${lines.join('\n')}`
+        : `You haven't booked your interview for ${e.title} yet. Book here: ${bookingLink}`) +
+      `\n${venueText(e)}\n\nYour entrance ticket (show at the door): ${link}`,
+    attachments: [{ filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' }],
   };
 }
 

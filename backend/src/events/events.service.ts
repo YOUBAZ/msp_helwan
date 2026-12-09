@@ -165,6 +165,7 @@ export class EventsService {
         category: dto.category,
         startsAt: new Date(dto.startsAt),
         venue: dto.venue ?? 'To be announced',
+        venueMapUrl: dto.venueMapUrl ?? null,
       })
       .returning();
     return this.admin(e, NO_COUNTS, new Date());
@@ -185,6 +186,7 @@ export class EventsService {
           category: src.category,
           description: src.description,
           venue: src.venue,
+          venueMapUrl: src.venueMapUrl,
           startsAt: src.startsAt,
           endsAt: src.endsAt,
           capacity: src.capacity,
@@ -247,6 +249,8 @@ export class EventsService {
         category: dto.category,
         description: dto.description,
         venue: dto.venue,
+        venueMapUrl:
+          dto.venueMapUrl === undefined ? undefined : dto.venueMapUrl || null,
         startsAt,
         endsAt,
         capacity: dto.capacity,

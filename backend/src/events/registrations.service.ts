@@ -437,7 +437,12 @@ export class RegistrationsService {
         .set({ reminderSentAt: null })
         .where(eq(eventRegistrations.eventId, id));
     }
-    if (dto.notifyChanges && (timeChanged || before.venue !== after.venue)) {
+    if (
+      dto.notifyChanges &&
+      (timeChanged ||
+        before.venue !== after.venue ||
+        before.venueMapUrl !== after.venueMapUrl)
+    ) {
       await eachLimited(active, MAIL_CONCURRENCY, async (r) => {
         await this.mail.send(
           eventChangedEmail(r, after, this.link(r.ticketCode)),
@@ -966,12 +971,14 @@ export class RegistrationsService {
             const items = (booked.get(r.id) ?? []).filter(
               (b) => cairoDate(new Date(b.startsAt)) === tomorrow,
             );
+            const link = this.link(r.ticketCode);
             const ok = await this.mail.send(
               interviewReminderEmail(
                 r,
                 e,
                 items,
                 this.bookingLink(r.ticketCode),
+                await qrPng(link),
               ),
             );
             if (!ok) {

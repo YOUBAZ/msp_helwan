@@ -21,10 +21,10 @@ import { eachLimited } from '../../common/each-limited';
 import {
   interviewBookedEmail,
   interviewCancelledEmail,
-  interviewCorrectionEmail,
+  interviewDetailsEmail,
   interviewMovedEmail,
 } from '../emails';
-import { ticketUrl } from '../tickets';
+import { qrPng, ticketUrl } from '../tickets';
 import { type CurrentUser, hasAll } from '../../access/current-user';
 import type { AdminBookDto } from './dto';
 import type { Tx } from '../../db/reorder';
@@ -1266,13 +1266,20 @@ export class InterviewsService {
         unsent.push(r.id);
         return;
       }
-      const b = booked.get(r.id)?.[0];
+      const items = (booked.get(r.id) ?? []).map((b) => ({
+        committee: b.committee,
+        startsAt: new Date(b.startsAt),
+      }));
+      const link = ticketUrl(this.site, r.ticketCode);
+      const qr = await qrPng(link);
       const ok = await this.mail.send(
-        interviewCorrectionEmail(
+        interviewDetailsEmail(
           r,
           e,
-          b ? { committee: b.committee, startsAt: new Date(b.startsAt) } : null,
+          items,
+          link,
           this.bookingLink(r.ticketCode),
+          qr,
         ),
       );
       if (ok) sent++;

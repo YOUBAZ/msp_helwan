@@ -86,6 +86,11 @@ export const PERMISSIONS = [
     group: 'Newsletter',
     label: 'Remove newsletter subscribers',
   },
+  {
+    key: 'mail.send',
+    group: 'Mail',
+    label: 'Send custom email campaigns to applicants, subscribers, members, or custom lists',
+  },
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number]['key'];
