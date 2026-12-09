@@ -119,6 +119,7 @@ function Details({ id }: { id: string }) {
       category: e.category,
       description: e.description,
       venue: e.venue,
+      venueMapUrl: e.venueMapUrl ?? "",
       startsAt: toCairoInput(e.startsAt),
       endsAt: toCairoInput(e.endsAt),
       capacity: e.capacity?.toString() ?? "",
@@ -172,7 +173,8 @@ function Details({ id }: { id: string }) {
     const changedWhenWhere =
       startsAt !== new Date(ev!.startsAt).toISOString() ||
       endsAt !== (ev!.endsAt ? new Date(ev!.endsAt).toISOString() : null) ||
-      str("venue") !== ev!.venue;
+      str("venue") !== ev!.venue ||
+      (str("venueMapUrl") || null) !== ev!.venueMapUrl;
     const notifyChanges =
       changedWhenWhere && registered > 0
         ? confirm(`Tell the ${registered} registered people about the new date, time or venue? (Cancel = save without emailing.)`)
@@ -186,6 +188,7 @@ function Details({ id }: { id: string }) {
             category: str("category"),
             description: str("description"),
             venue: str("venue"),
+            venueMapUrl: str("venueMapUrl") || null,
             startsAt,
             endsAt,
             capacity: str("capacity") ? Number(str("capacity")) : null,
@@ -325,6 +328,19 @@ function Details({ id }: { id: string }) {
               <div className="md:col-span-2">
                 <Field label="Venue" id="e-venue">
                   <input id="e-venue" required minLength={2} maxLength={200} value={str("venue")} onChange={set("venue")} className={inputCls} />
+                </Field>
+              </div>
+              <div className="md:col-span-2">
+                <Field label="Google Maps link (optional)" id="e-venue-map">
+                  <input
+                    id="e-venue-map"
+                    type="url"
+                    maxLength={500}
+                    placeholder="https://maps.google.com/..."
+                    value={str("venueMapUrl")}
+                    onChange={set("venueMapUrl")}
+                    className={inputCls}
+                  />
                 </Field>
               </div>
               <div className="md:col-span-2">

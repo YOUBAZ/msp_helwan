@@ -15,6 +15,7 @@ export type PublicEvent = {
   category: string;
   description: string;
   venue: string;
+  venueMapUrl: string | null;
   startsAt: Date;
   endsAt: Date | null;
   coverUrl: string | null;
@@ -60,6 +61,7 @@ export function toPublic(e: EventRow, c: Counts, now: Date): PublicEvent {
     category: e.category,
     description: e.description,
     venue: e.venue,
+    venueMapUrl: e.venueMapUrl ?? null,
     startsAt: e.startsAt,
     endsAt: e.endsAt,
     coverUrl:

@@ -246,6 +246,7 @@ export const events = pgTable('events', {
   category: text('category').notNull(),
   description: text('description').notNull().default(''),
   venue: text('venue').notNull(),
+  venueMapUrl: text('venue_map_url'),
   startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
   endsAt: timestamp('ends_at', { withTimezone: true }),
   /** null = unlimited */
@@ -494,4 +495,55 @@ export const boardCalendarEvents = pgTable('board_calendar_events', {
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+/** Bulk / custom email campaigns sent from the dashboard. */
+export const emailCampaigns = pgTable('email_campaigns', {
+  id: id(),
+  createdBy: uuid('created_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  subject: text('subject').notNull(),
+  heading: text('heading').notNull(),
+  body: text('body').notNull(),
+  buttonLabel: text('button_label'),
+  buttonUrl: text('button_url'),
+  audienceType: text('audience_type')
+    .$type<'event' | 'subscribers' | 'members' | 'custom'>()
+    .notNull(),
+  eventId: uuid('event_id').references(() => events.id, {
+    onDelete: 'set null',
+  }),
+  includeTicketQr: boolean('include_ticket_qr').notNull().default(false),
+  filters: jsonb('filters').$type<Record<string, unknown>>().notNull().default({}),
+  status: text('status')
+    .$type<'queued' | 'sending' | 'completed' | 'partial'>()
+    .notNull()
+    .default('queued'),
+  totalCount: integer('total_count').notNull().default(0),
+  sentCount: integer('sent_count').notNull().default(0),
+  failedCount: integer('failed_count').notNull().default(0),
+  createdAt: createdAt(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+});
+
+/** Per-recipient delivery status for an email campaign. */
+export const emailDeliveries = pgTable('email_deliveries', {
+  id: id(),
+  campaignId: uuid('campaign_id')
+    .notNull()
+    .references(() => emailCampaigns.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  name: text('name').notNull().default(''),
+  registrationId: uuid('registration_id').references(() => eventRegistrations.id, {
+    onDelete: 'set null',
+  }),
+  vars: jsonb('vars').$type<Record<string, string>>().notNull().default({}),
+  status: text('status')
+    .$type<'pending' | 'sent' | 'failed'>()
+    .notNull()
+    .default('pending'),
+  error: text('error'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdAt: createdAt(),
 });

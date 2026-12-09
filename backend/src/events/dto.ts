@@ -10,6 +10,7 @@ import {
   IsISO8601,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   Length,
   Matches,
@@ -42,6 +43,17 @@ export class CreateEventDto {
   @IsString()
   @Length(2, 200, { message: 'Venue must be 2–200 characters.' })
   venue?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' && !value.trim() ? null : typeof value === 'string' ? value.trim() : value,
+  )
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    { message: 'Map link must be a valid http(s) URL.' },
+  )
+  @MaxLength(500)
+  venueMapUrl?: string | null;
 }
 
 /** Every field optional; null clears an optional value. */
@@ -68,6 +80,17 @@ export class UpdateEventDto {
   @IsString()
   @Length(2, 200, { message: 'Venue must be 2–200 characters.' })
   venue?: string;
+
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' && !value.trim() ? null : typeof value === 'string' ? value.trim() : value,
+  )
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    { message: 'Map link must be a valid http(s) URL.' },
+  )
+  @MaxLength(500)
+  venueMapUrl?: string | null;
 
   @IsOptional()
   @IsISO8601({}, { message: 'Please enter a valid start date and time.' })

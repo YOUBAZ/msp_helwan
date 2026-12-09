@@ -75,7 +75,7 @@ export default function InterviewsPage() {
   /** Email confirmed candidates their current interview time (all, or the ones not reached last time). */
   const resend = async (only?: string[]) => {
     const who = only ? `the ${only.length} candidates not reached last time` : "every confirmed candidate";
-    if (!confirm(`Send ${who} an email with their correct interview time?`)) return;
+    if (!confirm(`Send ${who} an email with their interview time, entrance QR code, and location?`)) return;
     setBusy(true);
     setError("");
     try {
@@ -127,10 +127,9 @@ export default function InterviewsPage() {
       {mine.manage && board && (
         <Card className="p-5 mb-6 flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-60">
-            <h3 className="font-black text-blue-900">Resend interview details</h3>
+            <h3 className="font-black text-blue-900">Send interview details</h3>
             <p className="text-sm text-slate-600">
-              Emails every confirmed candidate their current interview time (or a link to book one). Use it after a
-              wrong email or a big schedule change.
+              Emails every confirmed applicant their exact interview time, entrance QR code, and venue location (with Google Maps link).
             </p>
           </div>
           <Button variant="ghost" disabled={busy} onClick={() => void resend()}>

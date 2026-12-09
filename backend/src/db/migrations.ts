@@ -671,4 +671,45 @@ UPDATE roles SET calendar_audience = 'high_board' WHERE name = 'High Board' AND 
 UPDATE roles SET calendar_audience = 'board' WHERE name = 'Board' AND NOT is_system;
 `,
   },
+  {
+    id: '017_mail_and_venue_map',
+    sql: `
+ALTER TABLE events ADD COLUMN venue_map_url text;
+
+CREATE TABLE email_campaigns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  subject text NOT NULL,
+  heading text NOT NULL,
+  body text NOT NULL,
+  button_label text,
+  button_url text,
+  audience_type text NOT NULL CHECK (audience_type IN ('event', 'subscribers', 'members', 'custom')),
+  event_id uuid REFERENCES events(id) ON DELETE SET NULL,
+  include_ticket_qr boolean NOT NULL DEFAULT false,
+  filters jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'sending', 'completed', 'partial')),
+  total_count integer NOT NULL DEFAULT 0,
+  sent_count integer NOT NULL DEFAULT 0,
+  failed_count integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
+
+CREATE TABLE email_deliveries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  campaign_id uuid NOT NULL REFERENCES email_campaigns(id) ON DELETE CASCADE,
+  email text NOT NULL,
+  name text NOT NULL DEFAULT '',
+  registration_id uuid REFERENCES event_registrations(id) ON DELETE SET NULL,
+  vars jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
+  error text,
+  sent_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX email_deliveries_campaign_status_idx ON email_deliveries (campaign_id, status);
+`,
+  },
 ];

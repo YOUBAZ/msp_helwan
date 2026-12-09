@@ -144,6 +144,7 @@ export type PublicEvent = {
   category: string;
   description: string;
   venue: string;
+  venueMapUrl: string | null;
   startsAt: string;
   endsAt: string | null;
   /** API-relative cover path, or null. */
