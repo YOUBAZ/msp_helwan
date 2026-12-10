@@ -421,7 +421,8 @@ export class InterviewsService {
       return false;
     }
     if (ignoreRules) return true;
-    if (at.getTime() < now.getTime() + CHANGE_CUTOFF_MS) return false;
+    // Any time that hasn't started can be picked, however soon it is.
+    if (at.getTime() <= now.getTime()) return false;
     return !(await this.blocked(conn, row.eventId))(committeeId).has(
       at.getTime(),
     );
@@ -1007,8 +1008,9 @@ export class InterviewsService {
   }
 
   /**
-   * Organiser booking or move: ignores the 24-hour rule and blocks, never
-   * capacity or the no-overlap rule.
+   * Organiser booking or move: may use a blocked time, or one that has
+   * already started, and may move an interview that is less than 24 hours
+   * away. Never ignores capacity or the no-overlap rule.
    */
   private async organiserSet(
     eventId: string,

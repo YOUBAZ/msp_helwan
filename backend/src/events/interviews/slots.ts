@@ -9,7 +9,11 @@ export type ScheduleRules = {
 };
 
 export const HOLD_MINUTES = 15;
-/** Candidates can't book, change or cancel an interview closer than this. */
+/**
+ * A candidate can't move or cancel an interview they already have closer
+ * than this. Booking has no such limit: any time that hasn't started can be
+ * picked (see freeSlots).
+ */
 export const CHANGE_CUTOFF_MS = 24 * 3600 * 1000;
 
 export const isRecruitment = (e: { category: string }) =>
@@ -66,7 +70,11 @@ export function slotStarts(r: ScheduleRules): Date[] {
   return out.sort((a, b) => a.getTime() - b.getTime());
 }
 
-/** Free slot starts for one committee: not blocked, far enough ahead, not full. */
+/**
+ * Free slot starts for one committee: not started yet, not blocked, not full.
+ * How soon a slot starts doesn't matter, so candidates see every place the
+ * organisers' board shows as free.
+ */
 export function freeSlots(p: {
   slots: Date[];
   panels: number;
@@ -74,10 +82,10 @@ export function freeSlots(p: {
   taken: Map<number, number>;
   now: Date;
 }): Date[] {
-  const earliest = p.now.getTime() + CHANGE_CUTOFF_MS;
+  const nowMs = p.now.getTime();
   return p.slots.filter(
     (s) =>
-      s.getTime() >= earliest &&
+      s.getTime() > nowMs &&
       !p.blocked.has(s.getTime()) &&
       (p.taken.get(s.getTime()) ?? 0) < p.panels,
   );

@@ -216,8 +216,8 @@ function MoveForm({
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-600">
-        Now: <b>{fmtSlot(booking.startsAt)}</b>. Organisers may use any slot (even blocked or within 24 hours), but
-        not a full one.
+        Now: <b>{fmtSlot(booking.startsAt)}</b>. Organisers may use any slot (even a blocked one, or to move an
+        interview that is less than 24 hours away), but not a full one.
       </p>
       <label className="block space-y-1.5">
         <span className={labelCls}>Move to</span>

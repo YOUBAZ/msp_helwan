@@ -151,7 +151,8 @@ function BookingPage() {
           {error && <p role="alert" className="text-red-600 text-sm font-bold">{error}</p>}
           {notice && <p role="status" className="text-green-700 text-sm font-bold">{notice}</p>}
           <p className="text-xs text-slate-400">
-            You can change or cancel an interview until 24 hours before it. All times are Cairo time.
+            You can pick any free time. Once booked, an interview can be changed or cancelled until 24 hours before it.
+            All times are Cairo time.
           </p>
         </div>
       </div>
