@@ -192,17 +192,32 @@ export class RegistrationsService {
     interviews?: BookingBrief[],
   ) {
     const link = this.link(r.ticketCode);
+    const recruitment = isRecruitment(e);
+    const bookingLink = recruitment
+      ? this.bookingLink(r.ticketCode)
+      : undefined;
     if (r.status === 'confirmed') {
-      const recruitment = isRecruitment(e);
+      // A ticket sent again later (not at registration) must still show the
+      // interview the candidate has, not "not booked yet".
+      const booked = !recruitment
+        ? undefined
+        : (interviews ??
+          (await this.interviews.ofRegistrations([r.id])).get(r.id));
       await this.mail.send(
         ticketEmail(r, e, link, await qrPng(link), promoted, {
-          interviews: recruitment ? interviews : undefined,
-          bookingLink: recruitment ? this.bookingLink(r.ticketCode) : undefined,
+          interviews: booked,
+          bookingLink,
         }),
       );
     } else if (r.status === 'waitlisted') {
       await this.mail.send(
-        waitlistedEmail(r, e, link, (await this.position(r)) ?? 1),
+        waitlistedEmail(
+          r,
+          e,
+          link,
+          (await this.position(r)) ?? 1,
+          bookingLink ? { bookingLink } : undefined,
+        ),
       );
     }
   }
@@ -443,9 +458,25 @@ export class RegistrationsService {
         before.venue !== after.venue ||
         before.venueMapUrl !== after.venueMapUrl)
     ) {
+      // Recruitment: candidates are told their interview time, not the
+      // event's start.
+      const booked = isRecruitment(after)
+        ? await this.interviews.ofRegistrations(active.map((r) => r.id))
+        : null;
       await eachLimited(active, MAIL_CONCURRENCY, async (r) => {
         await this.mail.send(
-          eventChangedEmail(r, after, this.link(r.ticketCode)),
+          eventChangedEmail(
+            r,
+            after,
+            this.link(r.ticketCode),
+            booked
+              ? {
+                  interviews: booked.get(r.id),
+                  bookingLink: this.bookingLink(r.ticketCode),
+                  waitlisted: r.status === 'waitlisted',
+                }
+              : undefined,
+          ),
         );
       });
     }
@@ -545,7 +576,9 @@ export class RegistrationsService {
         return;
       }
       if (
-        !(await this.mail.send(eventCancelledEmail(r, e, interviews.get(r.id))))
+        !(await this.mail.send(
+          eventCancelledEmail(r, e, interviews.get(r.id), isRecruitment(e)),
+        ))
       ) {
         failed++;
         return;

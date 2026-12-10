@@ -4151,6 +4151,13 @@ describe('MSP Tech Club API (e2e)', () => {
         lateCode = body.ticketCode;
         expect(body.status).toBe('waitlisted');
         expect(body.interviews).toBeUndefined();
+        // The waiting-list email doesn't give the event's start as "the time".
+        const mail = mailsTo('late@test.dev').at(-1)!;
+        expect(mail.subject).toMatch(/waiting list/);
+        expect(mail.html).toContain('once you get a seat');
+        expect(mail.html).not.toContain(
+          cairoTime(cairoLocalToUtc(dayIn(10), '09:00').toISOString()),
+        );
       });
 
       it('ignores interviews for other events', async () => {
@@ -4277,6 +4284,116 @@ describe('MSP Tech Club API (e2e)', () => {
           expect(res.status).toBe(400);
           expect(JSON.stringify(res.body)).toMatch(/less than 24 hours away/);
         }
+      });
+
+      it('offers and books times less than 24 hours away', async () => {
+        const near = await recruitmentEvent(1, 1);
+        // Tomorrow just after midnight: always ahead, never a full day ahead.
+        await saveSchedule(near, {
+          seasonId,
+          days: [dayIn(1)],
+          dayStart: '00:00',
+          dayEnd: '01:00',
+          slotMinutes: 20,
+          panels: {},
+          open: true,
+        }).expect(200);
+        const times = ['00:00', '00:20', '00:40'].map((t) =>
+          cairoLocalToUtc(dayIn(1), t).toISOString(),
+        );
+        expect((await slotsFor(near)).free[backEndId]).toEqual(times);
+        const res = await candidate(near, 'near@test.dev', [
+          { committeeId: backEndId, startsAt: times[1] },
+        ]).expect(201);
+        const body = res.body as RegResult;
+        expect(body.interviews!.booked).toEqual([
+          { committeeId: backEndId, committee: 'Back End', startsAt: times[1] },
+        ]);
+        expect(body.interviews!.lost).toEqual([]);
+        // The booked time is gone for the next person; the others stay.
+        expect((await slotsFor(near)).free[backEndId]).toEqual([
+          times[0],
+          times[2],
+        ]);
+        // A later booking from the ticket page works this close too.
+        const late = (
+          (
+            await candidate(near, 'near2@test.dev', [
+              { committeeId: devOpsId, startsAt: times[0] },
+            ]).expect(201)
+          ).body as RegResult
+        ).ticketCode;
+        expect((await mine(late)).free[devOpsId]).toEqual([times[1], times[2]]);
+      });
+
+      it("emails the candidate's interview time, never the event's start", async () => {
+        const [reg] = await idb()
+          .select()
+          .from(eventRegistrations)
+          .where(eq(eventRegistrations.email, 'near@test.dev'));
+        const near = reg.eventId;
+        const interview = cairoTime(
+          cairoLocalToUtc(dayIn(1), '00:20').toISOString(),
+        );
+        const eventStart = cairoTime(
+          cairoLocalToUtc(dayIn(1), '09:00').toISOString(),
+        );
+        const lastTo = (to: string) => {
+          const m = mailsTo(to).at(-1)!;
+          return { subject: m.subject, all: `${m.html}\n${m.text}` };
+        };
+
+        // The ticket sent at registration.
+        let mail = lastTo('near@test.dev');
+        expect(mail.subject).toMatch(/Your ticket/);
+        expect(mail.all).toContain(interview);
+        expect(mail.all).not.toContain(eventStart);
+
+        // The ticket sent again (registering twice) still shows it.
+        const before = mailsTo('near@test.dev').length;
+        await candidate(near, 'near@test.dev', [
+          { committeeId: backEndId, startsAt: slot(0) },
+        ]).expect(409);
+        expect(mailsTo('near@test.dev').length).toBe(before + 1);
+        mail = lastTo('near@test.dev');
+        expect(mail.subject).toMatch(/Your ticket/);
+        expect(mail.all).toContain(interview);
+        expect(mail.all).not.toMatch(/not booked yet/);
+        expect(mail.all).not.toContain(eventStart);
+
+        // "Details changed" (here: a new venue).
+        await http()
+          .patch(EV(`/${near}`))
+          .set(bearer(president))
+          .send({ venue: 'Hall B', notifyChanges: true })
+          .expect(200);
+        mail = lastTo('near@test.dev');
+        expect(mail.subject).toMatch(/details changed/);
+        expect(mail.all).toContain(`Back End, ${interview}`);
+        expect(mail.all).toContain('Hall B');
+        expect(mail.all).not.toContain(eventStart);
+        expect(mail.all).not.toContain('When:');
+
+        // A custom campaign's test send uses an interview time as its example.
+        await http()
+          .post('/api/admin/mail/test')
+          .set(bearer(president))
+          .send({
+            subject: 'Interview details',
+            heading: 'Hello {{firstName}}',
+            body: 'Your interview: {{interviewTime}}',
+            eventId: near,
+          })
+          .expect(200);
+        mail = lastTo('boss@test.dev');
+        expect(mail.subject).toMatch(/TEST/);
+        // The event's earliest booked interview (near2's, at 00:00).
+        expect(mail.all).toContain(
+          `Your interview: DevOps & Cloud: ${cairoTime(
+            cairoLocalToUtc(dayIn(1), '00:00').toISOString(),
+          )} (Cairo time)`,
+        );
+        expect(mail.all).not.toContain(eventStart);
       });
     });
 
@@ -4492,6 +4609,11 @@ describe('MSP Tech Club API (e2e)', () => {
         const mail = mailsTo('seat@test.dev').at(-1)!;
         expect(mail.subject).toMatch(/Event cancelled/);
         expect(mail.html).toContain('Back End');
+        // Their interview time, not the event's start (9:00 that day).
+        expect(mail.html).toContain(cairoTime(slot(0)));
+        expect(mail.html).not.toContain(
+          cairoTime(cairoLocalToUtc(dayIn(10), '09:00').toISOString()),
+        );
       });
 
       it('shows interviews when scanning, even the second time', async () => {
