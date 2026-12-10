@@ -43,6 +43,40 @@ type Interview = { committee: string; startsAt: string };
 const interviewLine = (i: Interview) =>
   `${i.committee}, ${formatCairo(new Date(i.startsAt))} (Cairo time)`;
 
+/**
+ * Recruitment events: the time a candidate needs is their own interview,
+ * never the event's start. Emails about such an event get this instead of
+ * the "When" line.
+ */
+export type RecruitmentInfo = {
+  /** The candidate's booked interviews (none yet: they get the booking link). */
+  interviews?: Interview[];
+  bookingLink: string;
+  /** On the waiting list: interviews are picked once they get a seat. */
+  waitlisted?: boolean;
+};
+const NO_SEAT_YET = "you'll pick a time once you get a seat.";
+const interviewHtml = (r: RecruitmentInfo) => {
+  const list = r.interviews ?? [];
+  if (list.length) {
+    return `<b>Your interview${list.length > 1 ? 's' : ''}:</b> ${list
+      .map((i) => esc(interviewLine(i)))
+      .join('<br>')}`;
+  }
+  return r.waitlisted
+    ? `<b>Your interview:</b> ${NO_SEAT_YET}`
+    : `<b>Your interview:</b> not booked yet. <a href="${esc(r.bookingLink)}">Book your interview</a>`;
+};
+const interviewText = (r: RecruitmentInfo) => {
+  const list = r.interviews ?? [];
+  if (list.length) {
+    return `Your interview${list.length > 1 ? 's' : ''}: ${list.map(interviewLine).join('; ')}`;
+  }
+  return r.waitlisted
+    ? `Your interview: ${NO_SEAT_YET}`
+    : `Your interview: not booked yet. Book it here: ${r.bookingLink}`;
+};
+
 export function ticketEmail(
   p: Person,
   e: Ev,
@@ -104,6 +138,7 @@ export function waitlistedEmail(
   e: Ev,
   link: string,
   position: number,
+  recruitment?: RecruitmentInfo,
 ): Mail {
   return {
     to: p.email,
@@ -113,7 +148,9 @@ export function waitlistedEmail(
       paragraphs: [
         `Thanks, ${first(p.name)}. The event is full, so you're <b>number ${position}</b> on the waiting list.`,
         "If a seat opens up, you'll get it automatically and we'll email your ticket.",
-        ...details(e),
+        ...(recruitment
+          ? [interviewHtml({ ...recruitment, waitlisted: true }), venueHtml(e)]
+          : details(e)),
       ],
       button: { label: 'View my place', url: link },
     }),
@@ -121,7 +158,12 @@ export function waitlistedEmail(
   };
 }
 
-export function eventChangedEmail(p: Person, e: Ev, link: string): Mail {
+export function eventChangedEmail(
+  p: Person,
+  e: Ev,
+  link: string,
+  recruitment?: RecruitmentInfo,
+): Mail {
   return {
     to: p.email,
     subject: `Event details changed: ${e.title}`,
@@ -129,11 +171,15 @@ export function eventChangedEmail(p: Person, e: Ev, link: string): Mail {
       heading: 'The event details have changed',
       paragraphs: [
         `Hi ${first(p.name)}, please note the updated details for <b>${esc(e.title)}</b>:`,
-        ...details(e),
+        ...(recruitment
+          ? [interviewHtml(recruitment), venueHtml(e)]
+          : details(e)),
       ],
       button: { label: 'Open my ticket', url: link },
     }),
-    text: `Updated details for ${e.title}:\nWhen: ${when(e)}\n${venueText(e)}\n\n${link}`,
+    text: `Updated details for ${e.title}:\n${
+      recruitment ? interviewText(recruitment) : `When: ${when(e)}`
+    }\n${venueText(e)}\n\n${link}`,
   };
 }
 
@@ -141,19 +187,22 @@ export function eventCancelledEmail(
   p: Person,
   e: Ev,
   interviews?: Cancelled[],
+  /** Recruitment: the event's own start time means nothing to a candidate. */
+  recruitment = false,
 ): Mail {
+  const which = recruitment ? '' : ` (${when(e)})`;
   return {
     to: p.email,
     subject: `Event cancelled: ${e.title}`,
     html: layout({
       heading: 'This event has been cancelled',
       paragraphs: [
-        `Hi ${first(p.name)}, we're sorry: <b>${esc(e.title)}</b> (${esc(when(e))}) has been cancelled.`,
+        `Hi ${first(p.name)}, we're sorry: <b>${esc(e.title)}</b>${esc(which)} has been cancelled.`,
         ...cancelledHtml(interviews),
         'Follow MSP Tech Club for upcoming events.',
       ],
     }),
-    text: `Sorry, ${e.title} (${when(e)}) has been cancelled.${cancelledText(interviews)}`,
+    text: `Sorry, ${e.title}${which} has been cancelled.${cancelledText(interviews)}`,
   };
 }
 
@@ -329,7 +378,11 @@ export function interviewReminderEmail(
     }),
     text: `Your interviews for ${e.title} tomorrow:\n${lines.join('\n')}\n${venueText(e)}\n\n${link}`,
     ...(qr
-      ? { attachments: [{ filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' }] }
+      ? {
+          attachments: [
+            { filename: 'ticket-qr.png', content: qr, cid: 'ticket-qr' },
+          ],
+        }
       : {}),
   };
 }

@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { CurrentUser } from '../access/current-user';
 import { eachLimited } from '../common/each-limited';
 import { frontendUrl } from '../common/frontend-url';
@@ -310,12 +310,26 @@ export class CampaignsService {
         .from(events)
         .where(eq(events.id, dto.eventId));
       if (!ev) throw new NotFoundException('Event not found.');
+      // The test shows what a real recipient gets: an interview time (the
+      // event's earliest booked one, as an example), never the event's start.
+      const [example] = await this.db
+        .select({
+          startsAt: interviewBookings.startsAt,
+          committee: committees.name,
+        })
+        .from(interviewBookings)
+        .innerJoin(committees, eq(committees.id, interviewBookings.committeeId))
+        .where(eq(interviewBookings.eventId, ev.id))
+        .orderBy(asc(interviewBookings.startsAt))
+        .limit(1);
       eventVars = {
         eventTitle: ev.title,
         venue: ev.venue,
         venueMapUrl: ev.venueMapUrl ?? '',
         ticketLink: `${this.site}/tickets/sample-preview`,
-        interviewTime: `${formatCairo(ev.startsAt)} (Cairo time)`,
+        interviewTime: example
+          ? `${example.committee}: ${formatCairo(example.startsAt)} (Cairo time)`
+          : 'Not booked yet',
       };
     }
 
@@ -394,10 +408,7 @@ export class CampaignsService {
     return this.processCampaign(campaignId);
   }
 
-  async processCampaign(
-    campaignId: string,
-    budgetMs = DEFAULT_BUDGET_MS,
-  ) {
+  async processCampaign(campaignId: string, budgetMs = DEFAULT_BUDGET_MS) {
     const [campaign] = await this.db
       .select()
       .from(emailCampaigns)
@@ -515,11 +526,7 @@ export class CampaignsService {
     }
 
     const status =
-      pendingCount > 0
-        ? 'partial'
-        : failedCount > 0
-          ? 'partial'
-          : 'completed';
+      pendingCount > 0 ? 'partial' : failedCount > 0 ? 'partial' : 'completed';
 
     const [updated] = await this.db
       .update(emailCampaigns)

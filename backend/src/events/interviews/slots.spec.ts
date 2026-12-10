@@ -53,10 +53,10 @@ describe('freeSlots', () => {
   const b = new Date('2026-12-10T08:20:00Z');
   const soon = new Date('2026-12-01T20:00:00Z');
 
-  it('drops blocked, full and too-soon slots', () => {
+  it('drops blocked and full slots', () => {
     expect(
       freeSlots({
-        slots: [soon, a, b],
+        slots: [a, b],
         panels: 1,
         blocked: new Set([a.getTime()]),
         taken: new Map(),
@@ -72,6 +72,21 @@ describe('freeSlots', () => {
         now,
       }),
     ).toEqual([a]);
+  });
+
+  it('offers every slot that has not started, however soon it is', () => {
+    const started = new Date('2026-11-30T23:40:00Z');
+    const startingNow = now;
+    const inFiveMinutes = new Date('2026-12-01T00:05:00Z');
+    expect(
+      freeSlots({
+        slots: [started, startingNow, inFiveMinutes, soon, a],
+        panels: 1,
+        blocked: new Set(),
+        taken: new Map(),
+        now,
+      }),
+    ).toEqual([inFiveMinutes, soon, a]);
   });
 
   it('keeps a slot with places left on a committee with two panels', () => {
