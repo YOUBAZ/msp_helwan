@@ -196,7 +196,7 @@ function NewAlbumDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title="New album" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <Field label="Album name" id="a-title">
           <input
             id="a-title"

@@ -8,6 +8,7 @@ import AccentBar from "@/components/AccentBar";
 import { CAPTCHA_WAIT, useCaptcha } from "@/components/Captcha";
 import { api } from "@/lib/api";
 import { saveToken } from "@/lib/auth";
+import { useHydrated } from "@/lib/useHydrated";
 
 const inputCls =
   "w-full pl-14 pr-6 py-4 bg-slate-800/50 border border-slate-700 text-white rounded-2xl focus:outline-none focus:ring-2 focus:ring-orange-600 focus:border-transparent transition-all placeholder:text-slate-600";
@@ -18,6 +19,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"login" | "forgot">("login");
+  // Until the script runs the browser would send this form itself: keep it
+  // from being sent at all, so the password only ever goes to the API.
+  const ready = useHydrated();
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement>) =>
     setData((d) => ({ ...d, [e.target.name]: e.target.value }));
@@ -65,6 +69,9 @@ export default function LoginPage() {
           <ForgotForm initialEmail={data.email} onBack={() => setMode("login")} />
         ) : (
         <form
+          // Never "get": a plain HTML send would put the email and password
+          // in the address bar, browser history and server logs.
+          method="post"
           onSubmit={onSubmit}
           className="bg-[#0f172a] p-10 md:p-12 rounded-[3.5rem] shadow-2xl border border-slate-800 relative overflow-hidden"
         >
@@ -137,7 +144,7 @@ export default function LoginPage() {
             )}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !ready}
               className="w-full bg-orange-600 text-white py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-sm hover:bg-white hover:text-blue-900 transition-all shadow-xl shadow-orange-600/20 flex items-center justify-center gap-3 group disabled:opacity-60"
             >
               {loading ? "Authorizing..." : "Authorize Login"}{" "}
@@ -183,6 +190,7 @@ function ForgotForm({ initialEmail, onBack }: { initialEmail: string; onBack: ()
 
   return (
     <form
+      method="post"
       onSubmit={submit}
       className="bg-[#0f172a] p-10 md:p-12 rounded-[3.5rem] shadow-2xl border border-slate-800 relative overflow-hidden space-y-6"
     >

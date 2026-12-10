@@ -54,7 +54,7 @@ export default function CommitteeDialog({
 
   return (
     <Modal title={committee ? `Edit ${committee.name}` : `New committee · ${seasonName}`} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <Field label="Committee name" id="c-name">
           <input
             id="c-name"

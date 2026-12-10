@@ -774,7 +774,7 @@ export default function BoardCalendar({
           onClose={() => setFormOpen(false)}
           title={editing ? "Edit Event" : "New Calendar Event"}
         >
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form method="post" onSubmit={handleSubmit} className="space-y-4">
           <Field label="Title" id="cal-title">
             <input
               id="cal-title"

@@ -41,7 +41,9 @@ export default function ContactForm() {
   }
 
   return (
-    <form className="space-y-6" onSubmit={onSubmit}>
+    // method="post": a plain HTML send (before the script takes over) must
+    // never put the name, email and message in the address.
+    <form method="post" className="space-y-6" onSubmit={onSubmit}>
       <div className="grid md:grid-cols-2 gap-6">
         <div className="space-y-2">
           <label htmlFor="c-name" className={labelCls}>

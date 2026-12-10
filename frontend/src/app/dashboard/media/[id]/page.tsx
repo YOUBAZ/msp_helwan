@@ -482,7 +482,7 @@ function VideoForm({
 
   return (
     <Card className="p-5 md:p-6">
-      <form onSubmit={submit} className="space-y-4">
+      <form method="post" onSubmit={submit} className="space-y-4">
         <h3 className="text-xs font-black uppercase tracking-widest text-blue-900">
           Add a video
         </h3>
@@ -553,7 +553,7 @@ function DetailsForm({
 
   return (
     <Card className="p-5 md:p-6">
-      <form onSubmit={submit} className="space-y-4">
+      <form method="post" onSubmit={submit} className="space-y-4">
         <h3 className="text-xs font-black uppercase tracking-widest text-blue-900">
           Album details
         </h3>

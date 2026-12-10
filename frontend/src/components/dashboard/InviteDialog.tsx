@@ -49,7 +49,7 @@ export default function InviteDialog({
 
   return (
     <Modal title={title} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Full name" id="i-name">
             <input

@@ -409,7 +409,7 @@ function RevokeDialog({ award, onClose, onDone }: { award: PointAward; onClose: 
   };
   return (
     <Modal title="Revoke points" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <p className="text-sm text-slate-600">
           <span className="font-black">{signed(award.points)}</span> to <span className="font-bold">{award.user.name}</span>{" "}
           for “{award.reason}” will no longer count. The record stays in the history.
@@ -599,7 +599,7 @@ function CategoryDialog({
 
   return (
     <Modal title={category ? "Edit category" : "Add category"} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <div className="grid sm:grid-cols-[1fr_8rem] gap-4">
           <Field label="Name" id="cat-name">
             <input
