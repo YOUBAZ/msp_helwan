@@ -36,7 +36,7 @@ export default function NewsletterForm() {
 
   return (
     <>
-      <form className="relative group" onSubmit={onSubmit}>
+      <form method="post" className="relative group" onSubmit={onSubmit}>
         <input
           type="email"
           required

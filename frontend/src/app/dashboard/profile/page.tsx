@@ -161,7 +161,7 @@ export default function ProfilePage() {
 
         {/* Personal info */}
         <Card className="p-8">
-          <form onSubmit={saveInfo} className="space-y-6">
+          <form method="post" onSubmit={saveInfo} className="space-y-6">
             <h3 className="text-xs font-black uppercase tracking-widest text-blue-900">
               Personal information
             </h3>
@@ -263,7 +263,7 @@ export default function ProfilePage() {
 
       {/* Password */}
       <Card className="p-8 mt-6">
-        <form onSubmit={savePassword} className="space-y-5">
+        <form method="post" onSubmit={savePassword} className="space-y-5">
           <h3 className="text-xs font-black uppercase tracking-widest text-blue-900">
             Change password
           </h3>

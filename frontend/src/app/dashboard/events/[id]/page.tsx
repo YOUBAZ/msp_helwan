@@ -311,7 +311,7 @@ function Details({ id }: { id: string }) {
 
       <div className="grid xl:grid-cols-[1fr_340px] gap-6 items-start">
         <Card className="p-6 md:p-8">
-          <form onSubmit={save} className="space-y-5">
+          <form method="post" onSubmit={save} className="space-y-5">
             <div className="grid md:grid-cols-2 gap-4">
               <Field label="Title" id="e-title">
                 <input id="e-title" required minLength={2} maxLength={120} value={str("title")} onChange={set("title")} className={inputCls} />

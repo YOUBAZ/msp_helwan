@@ -175,7 +175,7 @@ function NewEventDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal title="New event" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <Field label="Event title" id="n-title">
           <input
             id="n-title"

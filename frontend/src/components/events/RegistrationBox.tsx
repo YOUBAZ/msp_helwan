@@ -211,7 +211,13 @@ export default function RegistrationBox({ initial }: { initial: PublicEvent }) {
   }
 
   return (
-    <form onSubmit={submit} className="p-6 md:p-8 rounded-[2rem] bg-slate-50 border border-slate-100 space-y-4">
+    // method="post": a plain HTML send (before the script takes over) must
+    // never put the answers in the address.
+    <form
+      method="post"
+      onSubmit={submit}
+      className="p-6 md:p-8 rounded-[2rem] bg-slate-50 border border-slate-100 space-y-4"
+    >
       <div>
         <h3 className="text-xl font-black text-blue-900 uppercase">
           {event.registration === "waitlist" ? "Join the waiting list" : "Register"}

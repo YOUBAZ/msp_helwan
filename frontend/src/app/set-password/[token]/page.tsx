@@ -98,6 +98,7 @@ export default function SetPasswordPage() {
           </p>
         ) : (
           <form
+            method="post"
             onSubmit={submit}
             className="bg-[#0f172a] p-10 md:p-12 rounded-[3.5rem] shadow-2xl border border-slate-800 space-y-6"
           >

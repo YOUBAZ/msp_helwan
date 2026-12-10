@@ -237,6 +237,7 @@ export default function FormBuilder({ event, onSaved }: { event: AdminEvent; onS
       {preview && (
         <Modal title="Preview" onClose={() => setPreview(false)}>
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               alert("This is a preview: nothing was sent.");

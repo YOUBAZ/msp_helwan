@@ -87,7 +87,7 @@ export default function GivePointsDialog({
   const n = Number(points);
   return (
     <Modal title="Give points" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <p className="text-sm text-slate-500">
           Points go to <span className="font-bold text-slate-700">{seasonName}</span>. Use a negative number to take
           points away.

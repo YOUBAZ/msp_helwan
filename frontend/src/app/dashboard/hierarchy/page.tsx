@@ -463,7 +463,7 @@ function NewSeasonDialog({
 
   return (
     <Modal title="New season" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-5">
+      <form method="post" onSubmit={submit} className="space-y-5">
         <Field label="Season number" id="s-number">
           <input
             id="s-number"
@@ -523,6 +523,7 @@ function TextDialog({
   return (
     <Modal title={title} onClose={onClose}>
       <form
+        method="post"
         className="space-y-5"
         onSubmit={async (e) => {
           e.preventDefault();
